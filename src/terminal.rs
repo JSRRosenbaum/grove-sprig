@@ -236,8 +236,10 @@ impl Grid {
         if let Some(chan) = self.channel {
             self.core.resize(chan, cols, rows);
             // Mode 2048 programs wait for this report, not SIGWINCH.
-            let replies = self.vt.take_replies();
-            self.core.automatic_input(chan, &replies);
+            let replies = Vt::replies_for_the_program(&self.vt.take_replies());
+            if !replies.is_empty() {
+                self.core.automatic_input(chan, &replies);
+            }
         }
     }
 }
@@ -554,9 +556,13 @@ impl TerminalView {
                         let _ = primary;
                         if let Some(ch) = g.channel {
                             g.core.credit(ch, bytes.len());
-                            // What the core leaves to viewers (e.g. kitty graphics replies).
-                            let replies = g.vt.take_replies();
-                            g.core.automatic_input(ch, &replies);
+                            // Size and query answers go back. Image acks and
+                            // unsolicited scheme reports do not: they make omp
+                            // redraw every image, which this terminal would ack.
+                            let replies = Vt::replies_for_the_program(&g.vt.take_replies());
+                            if !replies.is_empty() {
+                                g.core.automatic_input(ch, &replies);
+                            }
                         }
                     }
                     Stream::Closed(why) => {

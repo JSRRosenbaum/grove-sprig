@@ -794,6 +794,74 @@ impl Vt {
         std::mem::take(&mut self.shared.replies)
     }
 
+/// Replies safe to write back into the program.
+///
+/// A size report answers a question the program asked. An image acknowledgement
+/// and an unsolicited color-scheme report do not: omp treats those as "the
+/// screen was lost" and retransmits every image, and Herdr would ack that
+/// again. Kitty does not hand those bytes back as input.
+pub fn replies_for_the_program(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != 0x1b || i + 1 >= bytes.len() {
+            out.push(bytes[i]);
+            i += 1;
+            continue;
+        }
+        match bytes[i + 1] {
+            b'[' => match Self::csi_end(&bytes[i + 2..]) {
+                Some(end) => {
+                    let seq = &bytes[i..i + 2 + end + 1];
+                    if !Self::is_color_scheme_report(seq) {
+                        out.extend_from_slice(seq);
+                    }
+                    i += seq.len();
+                }
+                None => {
+                    out.extend_from_slice(&bytes[i..]);
+                    break;
+                }
+            },
+            b'_' => match Self::apc_end(&bytes[i + 2..]) {
+                Some(end) => {
+                    let seq = &bytes[i..i + 2 + end + 2];
+                    if !Self::is_kitty_graphics_reply(seq) {
+                        out.extend_from_slice(seq);
+                    }
+                    i += seq.len();
+                }
+                None => {
+                    out.extend_from_slice(&bytes[i..]);
+                    break;
+                }
+            },
+            _ => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+fn csi_end(bytes: &[u8]) -> Option<usize> {
+    bytes.iter().position(|b| (0x40..=0x7e).contains(b))
+}
+
+fn apc_end(bytes: &[u8]) -> Option<usize> {
+    bytes.windows(2).position(|w| w == b"\x1b\\")
+}
+
+fn is_color_scheme_report(seq: &[u8]) -> bool {
+    seq.windows(6).any(|w| w == b"[?997;") && seq.last() == Some(&b'n')
+}
+
+fn is_kitty_graphics_reply(seq: &[u8]) -> bool {
+    seq.starts_with(b"\x1b_G") || seq.starts_with(b"\x1b_g")
+}
+
+
     /// Visible kitty graphics placements, bottom layer first.
     pub fn placements(&self) -> Vec<Placement> {
         if let Some(placements) = self.placements_cache.borrow().as_ref() {
@@ -2123,6 +2191,20 @@ mod tests {
         vt.resize(50, 7, 9, 18);
         assert!(vt.take_replies().is_empty());
     }
+
+    #[test]
+    fn an_image_ack_is_not_fed_back_into_the_program() {
+        let raw = b"\x1b[48;5;30;90;270t\x1b[?997;1n\x1b_Gi=4;OK\x1b\\\x1b[?997;2n";
+        assert_eq!(Vt::replies_for_the_program(raw), b"\x1b[48;5;30;90;270t");
+        let mut vt = Vt::new(10, 4);
+        vt.write(b"\x1b_Ga=t,f=24,s=1,v=1,i=1;/wAA\x1b\\");
+        let acked = vt.take_replies();
+        assert!(
+            !Vt::replies_for_the_program(&acked).windows(2).any(|w| w == b"_G"),
+            "a transmitted image's acknowledgement is not program input: {acked:?}"
+        );
+    }
+
 
     #[test]
     fn text_that_would_vanish_turns_readable() {
