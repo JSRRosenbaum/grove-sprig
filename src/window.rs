@@ -424,6 +424,9 @@ pub struct AppWindow {
     /// Core's terminal records by address.
     live: HashMap<String, Value>,
     listed_once: bool,
+    /// Addresses seen absent on the previous complete listing. One empty listing
+    /// is not a loss: a machine's listing flaps to empty while it stays connected.
+    gone_seen: HashSet<String>,
     /// Live folders by address (from the shell process).
     cwds: HashMap<String, String>,
     /// When each terminal's repo and branch were last read, and what it was doing.
@@ -533,6 +536,7 @@ impl AppWindow {
             watched: Watched::default(),
             live: HashMap::new(),
             listed_once: false,
+            gone_seen: HashSet::new(),
             cwds: HashMap::new(),
             folders_checked: HashMap::new(),
             born: RefCell::new(HashMap::new()),
@@ -2220,7 +2224,12 @@ impl AppWindow {
             // connected, is gone: a migration renumbered that terminal, so its busy
             // mark and its pane follow it. Absence on a machine that is not
             // connected proves nothing, so that machine keeps its marks.
-            let gone = self.gone_agents();
+            let first = self.gone_agents();
+            // One empty listing proves nothing: a machine's listing flaps to empty
+            // while it is connected, and pruning on that single tick closes every
+            // live pane it owns. Absence must survive a second complete listing.
+            let gone: Vec<String> = first.iter().filter(|a| self.gone_seen.contains(*a)).cloned().collect();
+            self.gone_seen = first.into_iter().collect();
             if !gone.is_empty() {
                 self.model.agents.retain(|a, _| !gone.contains(a));
                 let dead: Vec<String> = self
@@ -6212,10 +6221,50 @@ export default class Child extends View {
             // A complete listing that no longer has `t1` here. `other` is not a
             // connected machine, so absence there is not evidence.
             this.terminals_listed(json!({"terminals": []}), window, cx);
+            assert!(this.chrome.find("terminal").is_some(), "one empty listing is not a loss");
+            this.terminals_listed(json!({"terminals": []}), window, cx);
             assert!(!this.model.agents.contains_key("t1"), "a lost terminal loses its mark");
             assert!(this.chrome.find("terminal").is_none(), "its empty pane goes with it");
             assert!(this.chrome.find("kept").is_some(), "a disconnected machine keeps its pane");
             assert!(this.model.agents.contains_key("other/t1"), "and its mark");
+        }));
+    }
+
+    /// A machine whose listing flaps to empty while it stays connected must not
+    /// lose its panes; absence that survives a second listing is a real loss.
+    #[test]
+    fn a_listing_that_flaps_empty_keeps_the_panes() {
+        in_own_process("listing_flaps_empty_keeps_panes");
+    }
+
+    #[gpui::test]
+    fn listing_flaps_empty_keeps_panes(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("listing_flaps_empty_keeps_panes") {
+            return;
+        }
+        let (view, cx) = open_window(cx, "neighbor", "", json!({
+            "id": "root", "type": "row", "children": [
+                { "id": "left", "type": "column", "children": [
+                    { "id": "terminal", "type": "block", "content": { "terminal": "t1" } }
+                ] },
+                { "id": "right", "type": "column", "children": [
+                    { "id": "neighbor", "type": "block", "content": { "mod": "neighbor" } }
+                ] }
+            ]
+        }));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.set_word("t1", Some("working".into()), None, false);
+            this.listed_once = true;
+            let back = json!({"terminals": [{"address": "t1", "status": "working"}]});
+            this.terminals_listed(json!({"terminals": []}), window, cx);
+            assert!(this.chrome.find("terminal").is_some(), "one empty listing is not a loss");
+            assert!(this.model.agents.contains_key("t1"), "and its mark stays");
+            this.terminals_listed(back, window, cx);
+            assert!(this.chrome.find("terminal").is_some(), "the terminal that came back keeps its pane");
+            this.terminals_listed(json!({"terminals": []}), window, cx);
+            this.terminals_listed(json!({"terminals": []}), window, cx);
+            assert!(this.chrome.find("terminal").is_none(), "absence that survives a second listing is a loss");
         }));
     }
 

@@ -158,7 +158,7 @@ the highlighted line shows where it will land.
   terminal (core crash, reboot, logout) gets a shell in its last folder,
   with the same address; its original command is never run again. Splits
   and mod panes stay. An exited or killed terminal is closed, not restarted; so is
-  one a connected machine's complete listing no longer has (a migration renumbered
+  one a connected machine's two consecutive complete listings no longer have (a migration renumbered
   it), and its seen mark goes with it. Absence on a machine that is not connected
   proves nothing, so that machine keeps its marks.
   Focus, zoom, recent spaces, settled tabs and seen attention stay on this screen.
