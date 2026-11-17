@@ -146,6 +146,21 @@ impl Tab {
         self.focused.clone().filter(|p| self.root.find(p).is_some()).or_else(|| self.root.panes().first().map(|n| n.id.clone()))
     }
 
+    /// The next pane in layout order, wrapping around.
+    pub fn cycle_pane(&self, forward: bool) -> Option<String> {
+        let panes = self.root.panes();
+        let current = self.focused_pane()?;
+        let index = panes.iter().position(|pane| pane.id == current)?;
+        let next = if forward { (index + 1) % panes.len() } else { (index + panes.len() - 1) % panes.len() };
+        Some(panes[next].id.clone())
+    }
+
+    /// Most recently focused pane that still exists.
+    pub fn last_pane(&self) -> Option<String> {
+        let current = self.focused_pane();
+        self.before.iter().rev().find(|id| Some(id.as_str()) != current.as_deref() && self.root.find(id).is_some()).cloned()
+    }
+
     /// What's drawn: only the zoomed pane when one is zoomed.
     pub fn shown(&self) -> &Node {
         self.zoomed.as_deref().and_then(|z| self.root.find(z)).unwrap_or(&self.root)
@@ -1021,6 +1036,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_pane_cycle_last_and_resize_change_real_layout() {
+        let mut m = model_with_one();
+        assert!(m.split("x1", Axis::Row, "x2", "t2"));
+        let tab = m.active_tab().unwrap();
+        assert_eq!(tab.cycle_pane(true).as_deref(), Some("x1"));
+        assert_eq!(tab.cycle_pane(false).as_deref(), Some("x1"));
+        assert_eq!(tab.last_pane().as_deref(), Some("x1"));
+        let tab_id = tab.id.clone();
+        let tab = m.tab_mut(&tab_id).unwrap();
+        let before = tab.root.clone();
+        assert!(!tab.root.resize_pane("x2", "down"));
+        assert_eq!(tab.root, before);
+        assert!(tab.root.resize_pane("x2", "left"));
+        assert_ne!(tab.root, before);
+        let x1 = tab.root.find("x1").unwrap().size;
+        let x2 = tab.root.find("x2").unwrap().size;
+        assert!(matches!((x1, x2), (Some(crate::layout::Size::Weight { weight: a }), Some(crate::layout::Size::Weight { weight: b })) if a < b));
+        tab.root.find_mut("x1").unwrap().resizable = Some(false);
+        let guarded = tab.root.clone();
+        assert!(!tab.root.resize_pane("x2", "left"));
+        assert_eq!(tab.root, guarded);
+    }
+
+    #[test]
     fn closing_the_focused_pane_goes_back_to_the_one_before() {
         let mut m = model_with_one();
         m.split("x1", Axis::Row, "x2", "t2");
@@ -1113,6 +1152,27 @@ mod tests {
         assert!(!m.toggle_zoom("x1"));
         assert_eq!(m.tab("c1").unwrap().zoomed, None);
         assert_eq!(m.focused_pane().as_deref(), Some("x1"));
+    }
+
+    #[test]
+    fn background_space_creation_preserves_the_shown_tab_pane_and_zoom() {
+        let mut m = model_with_one();
+        m.add_tab("p1", Tab::new("c2", "review", "x2", "t2"));
+        m.split("x2", Axis::Row, "x3", "t3");
+        m.tab_mut("c2").unwrap().zoomed = Some("x3".into());
+
+        m.add_space_unshown("background", "job", "/job", Tab::new("job-tab", "", "job-pane", "t4"));
+
+        assert_eq!(m.active.as_deref(), Some("p1"));
+        assert_eq!(m.active_tab().map(|t| t.id.as_str()), Some("c2"));
+        assert_eq!(m.focused_pane().as_deref(), Some("x3"));
+        assert_eq!(m.tab("c2").unwrap().zoomed.as_deref(), Some("x3"));
+        assert_eq!(m.space("background").unwrap().active_tab().unwrap().focused_pane().as_deref(), Some("job-pane"));
+        assert_eq!(m.address_of("job-pane").as_deref(), Some("t4"));
+
+        m.add_space("foreground", "manual", "/manual", Tab::new("manual-tab", "", "manual-pane", "t5"));
+        assert_eq!(m.active.as_deref(), Some("foreground"));
+        assert_eq!(m.focused_pane().as_deref(), Some("manual-pane"));
     }
 
     #[test]

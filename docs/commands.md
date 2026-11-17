@@ -121,6 +121,42 @@ Close a pane and end its terminal.
 |---|---|
 | `pane` | no |
 
+## `pane.rename`
+
+Rename a pane; an empty name restores its automatic title.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `name` | no |
+
+## `pane.resize`
+
+Resize the focused pane toward left, right, up or down.
+
+| Argument | Required |
+|---|---|
+| `direction` | yes |
+| `pane` | no |
+
+## `pane.resize_mode`
+
+Enter keyboard pane-resize mode; arrows or h/j/k/l resize, Escape or Enter exits.
+
+No arguments.
+
+## `terminal.clear`
+
+Clear the focused terminal's displayed screen and scrollback.
+
+No arguments.
+
+## `terminal.edit_scrollback`
+
+Open the focused terminal's scrollback in the machine's $EDITOR.
+
+No arguments.
+
 ## `terminal.open`
 
 Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the focused pane.
@@ -196,6 +232,14 @@ Show the previous space.
 
 No arguments.
 
+## `machine.select`
+
+Select a ready machine, including one with no spaces (empty string selects this computer).
+
+| Argument | Required |
+|---|---|
+| `machine` | no |
+
 ## `tab.select`
 
 Show a tab (by position in the space, or id).
@@ -268,6 +312,63 @@ Swap a pane (default: the focused one) with its neighbor in a direction, or with
 | `pane` | no |
 | `target` | no |
 
+## `pane.cycle`
+
+Focus the next or previous pane in layout order.
+
+| Argument | Required |
+|---|---|
+| `direction` | yes |
+
+## `pane.last`
+
+Focus the previously focused pane.
+
+No arguments.
+
+## `terminal.copy_mode`
+
+Enter keyboard scrollback and selection mode.
+
+No arguments.
+
+## `app.reload`
+
+Reload the app configuration.
+
+No arguments.
+
+## `legacy.prefix_cancel`
+
+Cancel a pending legacy prefix.
+
+No arguments.
+
+## `legacy.prefix_repeat`
+
+Send a repeated legacy prefix to the terminal.
+
+No arguments.
+
+## `legacy.key`
+
+Run an effective legacy key sequence, optionally targeting a previewed space.
+
+| Argument | Required |
+|---|---|
+| `keys` | yes |
+| `space` | no |
+
+## `legacy.plugin`
+
+Run a configured legacy plugin action in the focused pane's context.
+
+| Argument | Required |
+|---|---|
+| `action` | yes |
+| `command` | no |
+| `type` | no |
+
 ## `terminal.peek`
 
 Peek at a running terminal over the tab, with keep-as-tab and close controls.
@@ -275,6 +376,20 @@ Peek at a running terminal over the tab, with keep-as-tab and close controls.
 | Argument | Required |
 |---|---|
 | `terminal` | yes |
+
+## `agent.select`
+
+Focus an agent by its 1-based position in agent order.
+
+| Argument | Required |
+|---|---|
+| `index` | yes |
+
+## `notification.open_target`
+
+Open the target of the latest visible actionable notification.
+
+No arguments.
 
 ## `terminal.show`
 
@@ -345,7 +460,7 @@ No arguments.
 
 ## `terminal.paste_image`
 
-Ctrl+V: the clipboard's image as a file on the focused terminal's machine, when that's another one; on Windows, paste clipboard text; otherwise Ctrl+V goes to the terminal.
+The configured image-paste key: transfer an image to a remote terminal's machine, otherwise paste frontend clipboard text remotely or on Windows; local Unix Ctrl+V goes to the program.
 
 No arguments.
 
