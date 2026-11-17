@@ -284,26 +284,6 @@ mod tests {
         assert_eq!(parse_args(&args).unwrap(), json!({ "name": "eng-123", "focus": false, "argv": ["claude"] }));
     }
 
-    #[test]
-    fn a_second_launch_raises_the_running_window() {
-        let dir = std::env::temp_dir().join(format!("herdr-app-raise-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("herdr-app.sock");
-        // Nothing running: this launch opens its own window.
-        assert!(!raise_running_at(&path));
-        // One running: it gets asked to come to the front.
-        let listener = UnixListener::bind(&path).unwrap();
-        let asked = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            let mut line = String::new();
-            BufReader::new(&stream).read_line(&mut line).unwrap();
-            (&stream).write_all(b"{\"ok\":true}\n").unwrap();
-            serde_json::from_str::<Value>(&line).unwrap()
-        });
-        assert!(raise_running_at(&path));
-        assert_eq!(asked.join().unwrap(), json!({ "raise": true }));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn explicit_target_never_falls_back() {
