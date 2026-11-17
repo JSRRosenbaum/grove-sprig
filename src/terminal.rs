@@ -556,10 +556,10 @@ impl TerminalView {
                         let _ = primary;
                         if let Some(ch) = g.channel {
                             g.core.credit(ch, bytes.len());
-                            // Size and query answers go back. Image acks and
-                            // unsolicited scheme reports do not: they make omp
-                            // redraw every image, which this terminal would ack.
-                            let replies = Vt::replies_for_the_program(&g.vt.take_replies());
+                            // A real resize reports size from fit(). An output
+                            // chunk must not: omp treats that report as a
+                            // resize and redraws the frame that produced it.
+                            let replies = Vt::replies_after_output(&g.vt.take_replies());
                             if !replies.is_empty() {
                                 g.core.automatic_input(ch, &replies);
                             }

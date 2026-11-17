@@ -861,6 +861,35 @@ fn is_kitty_graphics_reply(seq: &[u8]) -> bool {
     seq.starts_with(b"\x1b_G") || seq.starts_with(b"\x1b_g")
 }
 
+fn is_size_report(seq: &[u8]) -> bool {
+    seq.starts_with(b"\x1b[") && seq.last() == Some(&b't')
+}
+
+/// Replies after a chunk of program output. A size report here is the
+/// terminal talking about the frame it just drew, not a resize. Echoing it
+/// makes omp redraw that frame, which reports the size again.
+pub fn replies_after_output(bytes: &[u8]) -> Vec<u8> {
+    let kept = Self::replies_for_the_program(bytes);
+    let mut out = Vec::with_capacity(kept.len());
+    let mut i = 0;
+    while i < kept.len() {
+        if kept[i] == 0x1b && i + 1 < kept.len() && kept[i + 1] == b'[' {
+            if let Some(end) = Self::csi_end(&kept[i + 2..]) {
+                let seq = &kept[i..i + 2 + end + 1];
+                if !Self::is_size_report(seq) {
+                    out.extend_from_slice(seq);
+                }
+                i += seq.len();
+                continue;
+            }
+        }
+        out.push(kept[i]);
+        i += 1;
+    }
+    out
+}
+
+
 
     /// Visible kitty graphics placements, bottom layer first.
     pub fn placements(&self) -> Vec<Placement> {
@@ -2203,7 +2232,16 @@ mod tests {
             !Vt::replies_for_the_program(&acked).windows(2).any(|w| w == b"_G"),
             "a transmitted image's acknowledgement is not program input: {acked:?}"
         );
+        assert_eq!(
+            Vt::replies_after_output(b"\x1b[48;61;181;1159;1267t\x1b[?997;1n\x1b_Gi=4;OK\x1b\\"),
+            b""
+        );
+        assert_eq!(
+            Vt::replies_for_the_program(b"\x1b[48;61;181;1159;1267t"),
+            b"\x1b[48;61;181;1159;1267t"
+        );
     }
+
 
 
     #[test]
