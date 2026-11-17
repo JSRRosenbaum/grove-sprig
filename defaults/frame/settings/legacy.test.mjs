@@ -12,7 +12,7 @@ test('legacy settings section and choice navigation is layout scoped', async () 
     herdr: {
       hc() {}, run: (...a) => calls.push(a), theme() {}, themes: () => [{name: 'dark', light: false}, {name: 'light', light: true}],
       fonts: () => ['A', 'B'], updates: () => ({core: {version: '2.0.0', ready: '2.1'}, app: {updates: true, ready: '3'}, checks: true}), telemetry() {}, settings: () => ({font_size: 15}), layouts: () => [], shared: () => 'rowan-terminal',
-      appHome() {}, readTextFile() {}, writeTextFile() {}, playSound() {}, props() {}, closeOverlay() {},
+      appHome() {}, readTextFile() {}, writeTextFile() {}, playSound() {}, props() {}, closeOverlay() {}, notify() {},
       window: () => ({layout_name: layout, platform: 'linux'}),
     },
   };

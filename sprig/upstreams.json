@@ -19,15 +19,15 @@
   },
   "core": {
     "upstream": "https://github.com/herdrdev/herdr-core",
-    "revision": "421c5ab41857f8b4a5f155c42f763008f455b33d",
-    "source_version": "0.1.17",
-    "includes_unreleased": true,
+    "revision": "1b0393f80c35b1dae34f37934d33d0144a8fc8d7",
+    "source_version": "0.1.21",
+    "includes_unreleased": false,
     "ghostty_revision": "1e5cdb865807abc990181efb8ebfa9122955cce2",
     "sprig_patches": [
       {
         "path": "sprig/core-patches/core-legacy-clear.patch",
         "directory": ".",
-        "sha256": "ad887303769ade7f50f7506225726ed89acf0ad80f9813c2348d2bd9990cf626"
+        "sha256": "a2eb5434c08a232428b680960babd1700529a4c1759e44c8e7039a0d8bd7aea5"
       },
       {
         "path": "sprig/core-patches/ghostty-legacy-clear.patch",
@@ -44,7 +44,7 @@
   "qualified_build": {
     "rust": "1.95.0",
     "zig": "0.16.0",
-    "core": "0.1.17"
+    "core": "0.1.21"
   },
   "latest_observed": {
     "checked_on": "2026-11-06",

@@ -31,7 +31,7 @@ for (const sourcePath of sources) {
       spawn(fn) { tasks.push(fn(cx)); },
     };
     const source = fs.readFileSync(sourcePath, 'utf8').replace(/^import .*;\n/gm, '').replace('export default class Worktree', 'class Worktree');
-    const Worktree = new Function('View', 'exec', 'run', 'props', 'home', 'spaces', 'panes', 'closeOverlay', 'InputState', `${source}; return Worktree;`)(
+    const Worktree = new Function('View', 'exec', 'run', 'props', 'home', 'spaces', 'panes', 'closeOverlay', 'InputState', 'appHome', 'readTextFile', `${source}; return Worktree;`)(
       class {},
       async (program, args, options) => {
         const r = spawnSync(program, args, { cwd: options.cwd, encoding: 'utf8' });
@@ -40,6 +40,8 @@ for (const sourcePath of sources) {
       (command, args) => opened.push({ command, args }),
       () => properties, () => root, () => [], () => [], () => {},
       { new: ({ value }) => ({ value: () => value, on() {}, focus() {} }) },
+      () => root,
+      async () => null,
     );
     async function start(props) {
       properties = { folder: repo, ...props };
