@@ -165,17 +165,30 @@ pub fn open(target: &Target) {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
+        #[link(name = "ole32")]
+        unsafe extern "system" {
+            fn CoInitializeEx(reserved: *mut std::ffi::c_void, coinit: u32) -> i32;
+            fn CoUninitialize();
+        }
         #[link(name = "shell32")]
         unsafe extern "system" {
             fn ShellExecuteW(hwnd: *mut std::ffi::c_void, operation: *const u16, file: *const u16, parameters: *const u16, directory: *const u16, show: i32) -> isize;
         }
         let file: Vec<u16> = arg.encode_wide().chain(Some(0)).collect();
-        // ShellExecute invokes the registered handler, including non-browser URL
-        // schemes; explorer.exe is a file manager, not the association API.
-        let result = unsafe { ShellExecuteW(std::ptr::null_mut(), std::ptr::null(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
-        if result <= 32 {
-            tracing::warn!("cannot open link with ShellExecuteW: {result}");
-        }
+        // ShellExecute invokes the registered handler, including non-browser
+        // schemes. It also pumps the Win32 message loop: on the UI thread that
+        // re-enters the click handler's app borrow and aborts. A fresh thread
+        // has no COM apartment, which the shell handler needs.
+        std::thread::spawn(move || {
+            let hr = unsafe { CoInitializeEx(std::ptr::null_mut(), 2) };
+            let result = unsafe { ShellExecuteW(std::ptr::null_mut(), std::ptr::null(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
+            if hr >= 0 {
+                unsafe { CoUninitialize() };
+            }
+            if result <= 32 {
+                tracing::warn!("cannot open link with ShellExecuteW: {result}");
+            }
+        });
     }
     #[cfg(not(windows))]
     {
