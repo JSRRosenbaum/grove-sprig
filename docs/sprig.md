@@ -14,6 +14,12 @@ unmapped, while `edit_scrollback` remains as `terminal.edit_scrollback`.
 that stock checkout directly. The last qualified release package remains the
 0.1.17-core build until a new package is rebuilt.
 
+The old Herdr annotation/review/scifi plugin stack is removed: no
+`plugin_runtimes/annotate` or `plugin_runtimes/review`, no annotation bridge,
+and no scifi panel. Old `annotate.*` and `herdr-scifi-grid` entries in legacy
+key profiles are accepted but ignored; OMP provides annotation directly. Custom
+shell/pane commands and Worktrunk/Workthreads dispatch remain.
+
 ## Sprig settings, sidebar and rosenbaum.cv themes — 2026-12-29
 
 The Settings window now has a **Sprig** section with sidebar text size,

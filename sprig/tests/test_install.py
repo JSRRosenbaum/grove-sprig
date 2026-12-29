@@ -33,8 +33,6 @@ class InstallerTests(unittest.TestCase):
         shutil.copy2(SOURCE / 'rowan-keys.json', self.source / 'rowan-keys.json')
         shutil.copy2(SOURCE / 'legacy_plugins.py', self.source / 'legacy_plugins.py')
         shutil.copy2(SOURCE / 'legacy_worktrees.py', self.source / 'legacy_worktrees.py')
-        shutil.copy2(SOURCE / 'legacy_scifi_panel.py', self.source / 'legacy_scifi_panel.py')
-        shutil.copy2(SOURCE / 'legacy_review.py', self.source / 'legacy_review.py')
         shutil.copytree(SOURCE / 'plugin_runtimes', self.source / 'plugin_runtimes')
         self.config = self.root / 'legacy.toml'
         self.config.write_text('[keys]\nprefix = "ctrl+space"\n')
@@ -78,8 +76,6 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual((self.agent / 'extensions/personal.ts').read_bytes(), b'personal extension')
         self.assertTrue((self.agent / 'extensions/rowan-omp-display.ts').is_file())
         self.assertTrue((self.app / 'legacy_worktrees.py').is_file())
-        self.assertTrue((self.app / 'legacy_scifi_panel.py').is_file())
-        self.assertTrue((self.app / 'legacy_review.py').is_file())
         self.assertTrue((self.app / 'plugin_runtimes/workthreads/LICENSE').is_file())
         self.assertTrue((self.app / 'plugin_runtimes/workthreads/herdr_workthreads/__main__.py').is_file())
         self.assertTrue(os.access(self.app / 'plugin_runtimes/workthreads/herdr_workthreads_cli.py', os.X_OK))
@@ -110,7 +106,7 @@ class InstallerTests(unittest.TestCase):
     def test_machine_profiles_compose_local_keys_or_use_server_keys(self):
         self.config.write_text('[keys]\nprefix = "ctrl+space"\nremote_image_paste = "alt+v"\n')
         rowan = self.root / 'rowan.toml'
-        rowan.write_text('[keys]\nremote_image_paste = "ctrl+v"\n[[keys.command]]\nkey = "prefix+a"\ntype = "plugin_action"\ncommand = "annotate.capture"\n')
+        rowan.write_text('[keys]\nremote_image_paste = "ctrl+v"\n[[keys.command]]\nkey = "prefix+a"\ntype = "plugin_action"\ncommand = "workthreads.menu"\n')
         ash = self.root / 'ash.toml'
         ash.write_text('[keys]\nfocus_pane_left = "ctrl+alt+left"\n')
         profiles = [f'Rowan={rowan}', f'Ash={ash}']
@@ -121,7 +117,7 @@ class InstallerTests(unittest.TestCase):
         fallback = metadata['remote_default']['bindings']['layout:rowan-terminal']
         self.assertEqual(rowan_keys['alt-v'], 'terminal.paste_image')
         self.assertNotIn('ctrl-v', rowan_keys)
-        self.assertEqual(rowan_keys['ctrl-space a'], 'legacy.plugin:annotate.capture')
+        self.assertEqual(rowan_keys['ctrl-space a'], 'legacy.plugin:workthreads.menu')
         self.assertNotIn('ctrl-space a', ash_keys)
         self.assertNotIn('ctrl-space a', fallback)
         installer.install(self.app, self.agent, self.root / 'machine-backup-2', self.config, profiles, 'server')

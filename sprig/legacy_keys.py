@@ -61,8 +61,7 @@ KEYS = {'space': 'space', 'enter': 'enter', 'return': 'enter', 'esc': 'escape', 
         'up': 'up', 'down': 'down', 'minus': '-', 'comma': ',', 'period': '.', 'slash': '/',
         'backslash': '\\', 'quote': "'", 'double_quote': '"', 'double-quote': '"',
         'semicolon': ';', 'colon': ':', 'percent': '%', 'ampersand': '&', 'backtick': '`', 'plus': '+'}
-SUPPORTED_PLUGINS = {'annotate.capture', 'annotate.copy-context', 'annotate.manage', 'annotate.open',
-                     'annotate.last', 'workthreads.menu', 'worktrunk.open', 'worktrunk.open-current'}
+SUPPORTED_PLUGINS = {'workthreads.menu', 'worktrunk.open', 'worktrunk.open-current'}
 
 
 def values(value, field):
@@ -216,21 +215,22 @@ def compile_profile(defaults, config_path=None, validate_local_dependencies=True
                 typ = command.get('type', 'shell')
                 text = command['command']
                 if typ == 'plugin_action':
+                    if text.startswith('annotate.'):
+                        continue
                     if text not in SUPPORTED_PLUGINS:
                         raise ValueError(f'Unsupported legacy plugin action: {text}')
                     action = 'legacy.plugin:' + text
                 elif typ in ('shell', 'pane', 'popup'):
                     words = shlex.split(text, posix=os.name != 'nt')
                     if typ == 'shell' and len(words) == 1 and Path(words[0]).name == 'herdr-scifi-grid':
-                        action = 'legacy.plugin:scifi-grid'
-                    else:
-                        if not words or (validate_local_dependencies and os.path.isabs(words[0]) and (not Path(words[0]).is_file() or not os.access(words[0], os.X_OK))):
-                            raise FileNotFoundError(f'Missing legacy command dependency: {words[0] if words else text}')
-                        request = {'action': 'shell', 'command': text, 'type': typ}
-                        if typ == 'popup':
-                            request.update({name: command[name] for name in ('width', 'height') if name in command})
-                        encoded = base64.urlsafe_b64encode(json.dumps(request, separators=(',', ':')).encode()).decode().rstrip('=')
-                        action = 'legacy.plugin:custom:' + encoded
+                        continue
+                    if not words or (validate_local_dependencies and os.path.isabs(words[0]) and (not Path(words[0]).is_file() or not os.access(words[0], os.X_OK))):
+                        raise FileNotFoundError(f'Missing legacy command dependency: {words[0] if words else text}')
+                    request = {'action': 'shell', 'command': text, 'type': typ}
+                    if typ == 'popup':
+                        request.update({name: command[name] for name in ('width', 'height') if name in command})
+                    encoded = base64.urlsafe_b64encode(json.dumps(request, separators=(',', ':')).encode()).decode().rstrip('=')
+                    action = 'legacy.plugin:custom:' + encoded
                 else:
                     raise ValueError(f'Unsupported legacy custom command type: {typ}')
                 register(f'command[{number}].key', command.get('key', ''), action)

@@ -33,13 +33,13 @@ remote_image_paste = "alt+v"
 [[keys.command]]
 key = "prefix+o"
 type = "plugin_action"
-command = "annotate.open"
+command = "workthreads.menu"
 ''')
         keys = sections['layout:rowan-terminal']
         self.assertEqual(metadata['ui'], {'confirm_close': True, 'prompt_new_tab_name': True, 'prompt_new_workspace_name': False})
         self.assertEqual(metadata['prefix'], ['ctrl-space'])
         self.assertEqual(keys['ctrl-space shift-k'], 'rowan-spaces.active:space.close')
-        self.assertEqual(keys['ctrl-space o'], 'legacy.plugin:annotate.open')
+        self.assertEqual(keys['ctrl-space o'], 'legacy.plugin:workthreads.menu')
         self.assertEqual(keys['alt-v'], 'terminal.paste_image')
         self.assertNotIn('ctrl-v', keys)
         self.assertNotIn('ctrl-1', keys)
@@ -119,14 +119,18 @@ prompt_new_tab_name = false
                 expected.update(width='80%', height=12)
             self.assertEqual(payload, expected)
 
-    def test_ported_scifi_grid_and_missing_other_commands(self):
+    def test_dropped_annotate_and_scifi_commands_are_ignored(self):
+        config = ('[[keys.command]]\nkey = "prefix+alt+u"\ntype = "plugin_action"\ncommand = "annotate.capture"\n'
+                  '[[keys.command]]\nkey = "prefix+alt+i"\ntype = "shell"\ncommand = "/retired/herdr-scifi-grid"\n')
+        keys = self.compile(config)[0]['layout:rowan-terminal']
+        self.assertNotIn('ctrl-b alt-u', keys)
+        self.assertNotIn('ctrl-b alt-i', keys)
+
+    def test_missing_custom_command_dependency_is_an_error(self):
         config = '[[keys.command]]\nkey = "prefix+u"\ntype = "shell"\ncommand = "{}"\n'
-        keys = self.compile(config.format('/retired/herdr-scifi-grid'))[0]['layout:rowan-terminal']
-        self.assertEqual(keys['ctrl-b u'], 'legacy.plugin:scifi-grid')
-        with self.assertRaises(FileNotFoundError):
-            self.compile(config.format('/retired/herdr-scifi-grid --other'))
-        with self.assertRaises(FileNotFoundError):
-            self.compile(config.format('/retired/not-herdr-scifi-grid'))
+        for command in ('/retired/missing-command', '/retired/missing-command --other'):
+            with self.subTest(command=command), self.assertRaises(FileNotFoundError):
+                self.compile(config.format(command))
 
     def test_discovery_requires_unambiguous_config(self):
         xdg = self.root / 'xdg/herdr/config.toml'

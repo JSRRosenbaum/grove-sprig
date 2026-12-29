@@ -61,13 +61,8 @@ key profile instead. Remote command dependencies are checked on the source
 machine when invoked, not against the frontend's filesystem. Source TOML paths
 are not written into the installed profile.
 
-Annotation capture and management require the native runtime on the source
-machine. Build `sprig/plugin_runtimes/annotate` with Rust 1.96 and install
-`herdr-annotate` to `$XDG_DATA_HOME/sprig/bin` (default `~/.local/share/sprig/bin`),
-or `herdr-annotate.exe` to `%LOCALAPPDATA%\sprig\bin` on Windows. Alternatively,
-set `SPRIG_ANNOTATE_BIN` to its full path in that machine's environment.
-The runtime does not require a legacy Herdr installation; the existing
-annotation JSONL store remains under the legacy plugin state directory.
+Legacy `annotate.*` and `herdr-scifi-grid` entries are accepted in old profiles
+but no longer installed or bound; OMP provides annotation directly.
 
 The Square Dracula appearance is no longer a separate bundle: it lives in the
 app's own mods, layout and theme. The upstream layout is attributed in `NOTICE`
@@ -300,9 +295,10 @@ opens the searchable guide; the centered font-ratio control remains at the botto
 The guide resolves terminal > current layout > global bindings, labels mod-only
 bindings, and searches readable action names as well as shortcut text.
 
-The legacy compiler also routes reload, resize mode, worktree/Workthreads and
-annotation/plugin actions to their native/core implementations. Configuration
-edits hot-reload normally.
+The legacy compiler also routes reload, resize mode, custom shell/pane commands,
+and worktree/Workthreads actions to their native/core implementations.
+Dropped legacy annotation and sci-fi actions are ignored. Configuration edits
+hot-reload normally.
 
 ### Clipboard shortcuts
 

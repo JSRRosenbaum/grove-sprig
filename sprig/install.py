@@ -65,7 +65,7 @@ def payload(root):
     files = {}
     extension = root / 'extensions' / 'rowan-omp-display.ts'
     files[('agent', 'extensions/rowan-omp-display.ts')] = extension.read_bytes()
-    for helper in ('legacy_plugins.py', 'legacy_worktrees.py', 'legacy_scifi_panel.py', 'legacy_review.py'):
+    for helper in ('legacy_plugins.py', 'legacy_worktrees.py'):
         files[('app', helper)] = (root / helper).read_bytes()
     runtime = root / 'plugin_runtimes/workthreads'
     for required in ('LICENSE', 'herdr_workthreads_cli.py', 'herdr_workthreads/__main__.py', 'herdr_workthreads/__init__.py'):
@@ -114,7 +114,7 @@ def owned_path(kind, relative):
     if path.is_absolute() or '..' in path.parts or path.as_posix() != relative:
         raise ValueError('Invalid ownership manifest path')
     if kind == 'app':
-        allowed = (relative in ('legacy_plugins.py', 'legacy_worktrees.py', 'legacy_scifi_panel.py', 'legacy_review.py')
+        allowed = (relative in ('legacy_plugins.py', 'legacy_worktrees.py')
                    or len(path.parts) >= 3 and path.parts[:2] == ('plugin_runtimes', 'workthreads')
                    and (path.suffix == '.py' or path.name == 'LICENSE'
                         or relative == 'plugin_runtimes/workthreads/skills/herdr-workthreads/SKILL.md'))
