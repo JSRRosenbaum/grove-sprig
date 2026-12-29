@@ -196,6 +196,14 @@ Show the previous space.
 
 No arguments.
 
+## `machine.select`
+
+Select a ready machine, including one with no spaces (empty string selects this computer).
+
+| Argument | Required |
+|---|---|
+| `machine` | no |
+
 ## `tab.select`
 
 Show a tab (by position in the space, or id).
@@ -236,6 +244,14 @@ No arguments.
 ## `pane.zoom`
 
 Show only this pane of its tab, or all again.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `pane.copy_ref`
+
+Copy a reference to a pane for a bug report: machine, agent, tab and pane on one line, the exact machine/space/tab/pane ids on the next.
 
 | Argument | Required |
 |---|---|
@@ -286,6 +302,75 @@ Swap a pane (default: the focused one) with its neighbor in a direction, or with
 | `direction` | no |
 | `pane` | no |
 | `target` | no |
+
+## `pane.cycle`
+
+Focus the next or previous pane in layout order.
+
+| Argument | Required |
+|---|---|
+| `direction` | yes |
+
+## `pane.last`
+
+Focus the previously focused pane.
+
+No arguments.
+
+## `pane.resize_mode`
+
+Enter keyboard pane-resize mode; arrows or h/j/k/l resize, Escape or Enter exits.
+
+No arguments.
+
+## `terminal.copy_mode`
+
+Enter keyboard scrollback and selection mode.
+
+No arguments.
+
+## `terminal.edit_scrollback`
+
+Open the focused terminal's scrollback in the machine's $EDITOR.
+
+No arguments.
+
+## `app.reload`
+
+Reload the app configuration.
+
+No arguments.
+
+## `legacy.prefix_cancel`
+
+Cancel a pending legacy prefix.
+
+No arguments.
+
+## `legacy.prefix_repeat`
+
+Send a repeated legacy prefix to the terminal.
+
+No arguments.
+
+## `legacy.key`
+
+Run an effective legacy key sequence, optionally targeting a previewed space.
+
+| Argument | Required |
+|---|---|
+| `keys` | yes |
+| `space` | no |
+
+## `legacy.plugin`
+
+Run a configured legacy plugin action in the focused pane's context.
+
+| Argument | Required |
+|---|---|
+| `action` | yes |
+| `command` | no |
+| `type` | no |
 
 ## `terminal.peek`
 
@@ -548,7 +633,7 @@ No arguments.
 
 ## `app.settings`
 
-Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only).
+Open Settings. Sections are look, machines, sprig, alerts, updates, about, privacy, and keyboard (macOS only).
 
 | Argument | Required |
 |---|---|

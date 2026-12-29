@@ -20,6 +20,64 @@ use gpui::{App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use std::rc::Rc;
 use herdr_shell::action::ShellAction;
 use std::collections::BTreeMap;
+use std::cell::RefCell;
+use serde::Deserialize;
+
+/// Legacy profile bindings are plain `key -> action` strings; the active
+/// keys.json uses typed bindings, so the two shapes stay separate.
+type LegacySections = BTreeMap<String, BTreeMap<String, String>>;
+
+#[derive(Clone, Default, Deserialize)]
+struct LegacyProfile {
+    #[serde(default)]
+    bindings: LegacySections,
+    #[serde(default)]
+    ui: BTreeMap<String, bool>,
+}
+
+#[derive(Default, Deserialize)]
+struct LegacyProfiles {
+    #[serde(flatten)]
+    local: LegacyProfile,
+    #[serde(default)]
+    remote_default: LegacyProfile,
+    #[serde(default)]
+    machines: BTreeMap<String, LegacyProfile>,
+}
+
+thread_local! {
+    static LEGACY: RefCell<Option<LegacyProfiles>> = const { RefCell::new(None) };
+}
+
+fn profile<'a>(profiles: &'a LegacyProfiles, machine: Option<&str>) -> Option<&'a LegacyProfile> {
+    match machine.filter(|m| !m.is_empty()) {
+        None => Some(&profiles.local),
+        Some(machine) => Some(profiles.machines.get(machine).unwrap_or(&profiles.remote_default)),
+    }
+}
+
+/// Stable predicate identifiers contain no user-controlled context syntax.
+pub(crate) fn legacy_profile(machine: Option<&str>) -> String {
+    LEGACY.with_borrow(|profiles| {
+        let Some(machine) = machine.filter(|m| !m.is_empty()) else { return "local".into(); };
+        profiles.as_ref().and_then(|profiles| profiles.machines.keys().position(|name| name == machine))
+            .map(|index| format!("machine{index}")).unwrap_or_else(|| "remote".into())
+    })
+}
+
+/// Effective key list for the help and key guide. Legacy profiles are stored
+/// separately from keys.json so the normal bindings stay typed and editable.
+pub fn listing_for(machine: Option<&str>, legacy: bool) -> Vec<(String, String, String)> {
+    if !legacy { return listing(); }
+    LEGACY.with_borrow(|profiles| {
+        let Some(profiles) = profiles else {
+            return listing().into_iter().filter(|(s, _, _)| matches!(s.as_str(), "layout:rowan-terminal" | "mod:rowan-navigate")).collect();
+        };
+        profile(profiles, machine).map(|profile| profile.bindings.iter()
+            .flat_map(|(section, bindings)| bindings.iter().map(move |(key, action)| (section.clone(), key.clone(), current(action))))
+            .collect()).unwrap_or_default()
+    })
+}
 
 /// The reserved shortcut that restores the default layout and keys.
 pub const ESCAPE_HATCH: &str = "ctrl-alt-shift-escape";
@@ -47,7 +105,7 @@ const SHIPPED_MACOS_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.15-keys.macos.json"),
 ];
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(untagged)]
 enum Binding {
     String(String),
@@ -157,7 +215,13 @@ pub fn path() -> std::path::PathBuf {
     crate::mods::app_dir().join("keys.json")
 }
 
-/// The GPUI key tab a section applies in. `global` is the window itself,
+/// Effective legacy UI option, with the original default if metadata is absent.
+pub(crate) fn legacy_ui(machine: Option<&str>, name: &str, default: bool) -> bool {
+    LEGACY.with_borrow(|profiles| profiles.as_ref().and_then(|p| profile(p, machine))
+        .and_then(|p| p.ui.get(name)).copied().unwrap_or(default))
+}
+
+/// The GPUI key context a section applies in. `global` is the window itself,
 /// not "no tab": GPUI ranks a binding without one above every other, so
 /// it would beat `layout:` (same depth, added earlier) and only lose to
 /// `terminal` and `mod:` by order.
@@ -172,6 +236,16 @@ fn tab(section: &str) -> Result<KeyBindingContextPredicate, String> {
             (_, Some(l)) if !l.is_empty() => Ok(Equal("layout".into(), l.to_owned().into())),
             _ => Err(format!("unknown section {s:?}: use \"global\", \"terminal\", \"layout:<name>\" or \"mod:<name>\"")),
         },
+    }
+}
+
+fn scoped_predicate(scope: Option<&KeyBindingContextPredicate>, section: &str, base: KeyBindingContextPredicate) -> KeyBindingContextPredicate {
+    let Some(scope) = scope else { return base };
+    let scope = Box::new(scope.clone());
+    if section == "terminal" || section.starts_with("mod:") {
+        KeyBindingContextPredicate::Descendant(scope, Box::new(base))
+    } else {
+        KeyBindingContextPredicate::And(scope, Box::new(base))
     }
 }
 
@@ -215,7 +289,26 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
     let originals = SHIPPED_KEYS;
     #[cfg(target_os = "macos")]
     let originals = SHIPPED_MACOS_KEYS;
-    parse(&load_text(&path(), DEFAULTS, originals)?, cx)
+    let text = load_text(&path(), DEFAULTS, originals)?;
+    let metadata = crate::mods::app_dir().join("legacy-keys.json");
+    if !metadata.exists() {
+        let bindings = parse_scoped(&text, None, cx)?;
+        LEGACY.with_borrow_mut(|profiles| *profiles = None);
+        return Ok(bindings);
+    }
+    let profiles: LegacyProfiles = serde_json::from_str(&std::fs::read_to_string(metadata).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("legacy-keys.json: {e}"))?;
+    let mut ordinary: Sections = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    ordinary.remove("layout:rowan-terminal");
+    ordinary.remove("mod:rowan-navigate");
+    let mut bindings = parse_scoped(&serde_json::to_string(&ordinary).map_err(|e| e.to_string())?, Some("Herdr && !HerdrLegacy"), cx)?;
+    for (id, profile) in std::iter::once(("local".to_owned(), &profiles.local))
+        .chain(std::iter::once(("remote".to_owned(), &profiles.remote_default)))
+        .chain(profiles.machines.values().enumerate().map(|(index, profile)| (format!("machine{index}"), profile))) {
+        bindings.extend(parse_legacy_scoped(&profile.bindings, &format!("HerdrLegacy && legacy_profile == {id}"), cx)?);
+    }
+    LEGACY.with_borrow_mut(|stored| *stored = Some(profiles));
+    Ok(bindings)
 }
 
 fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Result<String, String> {
@@ -235,19 +328,31 @@ fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Resu
 }
 
 pub fn parse(text: &str, cx: &App) -> Result<Vec<KeyBinding>, String> {
+    parse_scoped(text, None, cx)
+}
+
+fn parse_scoped(text: &str, scope: Option<&str>, cx: &App) -> Result<Vec<KeyBinding>, String> {
     let sections: Sections = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let scope = match scope {
+        None => None,
+        Some(scope) => match KeyBindingContextPredicate::parse(scope) {
+            Ok(scope) => Some(scope),
+            Err(e) => return Err(e.to_string()),
+        },
+    };
     let fields = Some(Rc::new(KeyBindingContextPredicate::parse("Herdr && !Terminal").unwrap()));
     let mut aliases = Vec::new();
     let mut out = Vec::new();
     let mut problems = Vec::new();
     for (section, keys) in &sections {
-        let predicate = match tab(section) {
-            Ok(c) => Some(Rc::new(c)),
+        let base = match tab(section) {
+            Ok(c) => c,
             Err(e) => {
                 problems.push(e);
                 continue;
             }
         };
+        let predicate = Some(Rc::new(scoped_predicate(scope.as_ref(), section, base)));
         for (keys, action) in keys {
             let mut string = match action {
                 Binding::String(action) => Some(current(action)),
@@ -271,7 +376,6 @@ pub fn parse(text: &str, cx: &App) -> Result<Vec<KeyBinding>, String> {
                 string = command.command().ok().map(|(name, _)| name);
                 Box::new(command)
             } else if string.as_deref() == Some("terminal") {
-                // Off where this section applies; globally, simply not bound.
                 if section == "global" {
                     continue;
                 }
@@ -314,6 +418,49 @@ pub fn parse(text: &str, cx: &App) -> Result<Vec<KeyBinding>, String> {
     if problems.is_empty() { Ok(aliases) } else { Err(problems.join("; ")) }
 }
 
+/// The legacy profile's plain string bindings, scoped to its compiled predicate.
+fn parse_legacy_scoped(sections: &LegacySections, scope: &str, cx: &App) -> Result<Vec<KeyBinding>, String> {
+    let scope = KeyBindingContextPredicate::parse(scope).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    let mut problems = Vec::new();
+    for (section, keys) in sections {
+        let base = match tab(section) {
+            Ok(c) => c,
+            Err(e) => {
+                problems.push(e);
+                continue;
+            }
+        };
+        let predicate = Some(Rc::new(scoped_predicate(Some(&scope), section, base)));
+        for (keys, action) in keys {
+            if gone_mod(action) {
+                continue;
+            }
+            if !valid_action(action) {
+                problems.push(format!("{section}.{keys}: unknown action {action:?}"));
+                continue;
+            }
+            #[cfg(target_os = "macos")]
+            let native = crate::macos::action(action);
+            #[cfg(not(target_os = "macos"))]
+            let native: Option<Box<dyn gpui::Action>> = None;
+            let action: Box<dyn gpui::Action> = if action == "terminal" {
+                if section == "global" {
+                    continue;
+                }
+                Box::new(NoAction)
+            } else {
+                native.unwrap_or_else(|| Box::new(ShellAction::new(action.clone())))
+            };
+            match KeyBinding::load_with_dummy_mapper(keys, action, predicate.clone(), false, None, cx.platform_info().os) {
+                Ok(b) => out.push(b),
+                Err(e) => problems.push(format!("{section}.{keys}: {e}")),
+            }
+        }
+    }
+    if problems.is_empty() { Ok(out) } else { Err(problems.join("; ")) }
+}
+
 /// The UI kit's own keys (text editing in inputs, lists): bound at its init,
 /// kept across every reload of keys.json.
 struct KitKeys(Vec<KeyBinding>);
@@ -330,12 +477,75 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
     cx.bind_keys(kit);
     cx.bind_keys(bindings);
     cx.bind_keys([
-        KeyBinding::new(ESCAPE_HATCH, ShellAction::new("app.reset"), None),
+        KeyBinding::new(ESCAPE_HATCH, ShellAction::new("app.reset"), Some("Herdr && !HerdrLegacy")),
         KeyBinding::new("escape", ShellAction::new("overlay.close"), Some("Overlay")),
     ]);
     // The menu bar shows the keys it finds when it's built.
     #[cfg(target_os = "macos")]
     crate::macos::refresh_menus(cx);
+}
+
+fn platform_os() -> gpui::OperatingSystem {
+    if cfg!(target_os = "macos") { gpui::OperatingSystem::Mac }
+    else if cfg!(windows) { gpui::OperatingSystem::Windows }
+    else { gpui::OperatingSystem::Linux }
+}
+
+/// Keep a configured, currently dispatchable app chord alive only when Escape
+/// actually completes it. GPUI remains the source of truth for both the
+/// pending sequence and the effective bindings in the focused context.
+pub(crate) fn hold_cancelable_prefix<T: 'static>(window: &mut gpui::Window, owner: &gpui::Entity<T>, cx: &mut App) {
+    let hold = window.pending_input_keystrokes().is_some_and(|pending| {
+        window.possible_bindings_for_input(pending).iter().any(|binding| {
+            let strokes = binding.keystrokes();
+            strokes.len() == pending.len() + 1
+                && strokes.last().is_some_and(|key| key.unparse(platform_os()) == "escape")
+                && herdr_shell::action::script_id(binding.action().as_any()).is_some()
+        })
+    });
+    window.set_pending_input_timeout_paused(owner, hold, cx);
+}
+
+/// Consume an unknown legacy continuation before GPUI can replay the prefix.
+pub(crate) fn consume_unknown_legacy(window: &mut gpui::Window, key: &gpui::Keystroke, cx: &mut App) -> bool {
+    let Some(pending) = window.pending_input_keystrokes() else { return false };
+    let possible = window.possible_bindings_for_input(pending);
+    let legacy = possible.iter().any(|binding|
+        herdr_shell::action::script_id(binding.action().as_any()) == Some("legacy.prefix_cancel"));
+    let mut candidate = pending.to_vec();
+    candidate.push(key.clone());
+    if legacy && !possible.iter().any(|binding| binding.match_keystrokes(&candidate).is_some()) {
+        window.clear_pending_keystrokes(cx);
+        return true;
+    }
+    false
+}
+
+pub(crate) fn pending_keys(window: &gpui::Window) -> Vec<String> {
+    window.pending_input_keystrokes().unwrap_or_default().iter().map(|key| key.unparse(platform_os())).collect()
+}
+
+/// Only advertise continuations that the native focused-context keymap can run.
+pub(crate) fn prefix_hints(window: &gpui::Window) -> Vec<(String, &'static str)> {
+    let Some(pending) = window.pending_input_keystrokes() else { return Vec::new() };
+    let mut cancel = Vec::new();
+    let mut help = Vec::new();
+    for binding in window.possible_bindings_for_input(pending) {
+        let Some(action) = herdr_shell::action::script_id(binding.action().as_any()) else { continue };
+        let keys = &binding.keystrokes()[pending.len()..];
+        if action == "app.help" {
+            help.push(keys.iter().map(|key| key.unparse(platform_os())).collect::<Vec<_>>().join(" "));
+        } else if action.ends_with(".prefix-cancel") && keys.len() == 1 && keys[0].unparse(platform_os()) == "escape" {
+            cancel.push("esc".to_owned());
+        }
+    }
+    let mut hints = Vec::new();
+    for (mut keys, label) in [(cancel, "cancel"), (help, "keybinds")] {
+        keys.sort();
+        keys.dedup();
+        if !keys.is_empty() { hints.push((keys.join(" / "), label)); }
+    }
+    hints
 }
 
 #[cfg(test)]

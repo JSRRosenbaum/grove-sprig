@@ -333,11 +333,13 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
     module = module.async_function("nextCommand", |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
     module = module.async_function("nextSystemNotificationClick", |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
     module = module.cancellable_async_function("watchFolder", HostValue::Array(vec![]), |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
-    for name in ["exec", "hc", "readTextFile", "writeTextFile", "sendFeedback"] {
+    for name in ["exec", "hc", "readTextFile", "writeTextFile", "sendFeedback", "readDocument", "writeDocument"] {
         let calls = calls.clone();
         module = module.async_function(name, move |a| {
             let first = a.get(0).map(from_host).unwrap_or(Value::Null);
             let reply = match name {
+                "readDocument" => Some(json!({"value": null, "version": 0})),
+                "writeDocument" => Some(json!({"written": true, "version": 1})),
                 "readTextFile" if first == "/fixture/app/settings.json" || first == "/fixture/.ssh/config" => Some(Value::Null),
                 "writeTextFile" if first == "/fixture/app/settings.json" => Some(Value::Null),
                 "readTextFile" => first
@@ -1791,7 +1793,7 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
     }
     // Reviewed overlay contract table, not extracted from arbitrary JS call sites.
     let scenarios = [
-        ("mods/menu", json!({"tab":"pane","target":{"pane":"p1","terminal":"t1"}})),
+        ("mods/menu", json!({"tab":"pane","target":{"pane":"p1","terminal":"t1"},"frameless":true})),
         ("mods/menu", json!({"tab":"tab","target":{"id":"tab1","space":"s1"}})),
         ("mods/menu", json!({"tab":"space","target":{"id":"s1"}})),
         ("mods/prompt", json!({"machines":true})),

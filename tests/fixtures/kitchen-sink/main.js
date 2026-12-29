@@ -100,6 +100,8 @@ import {
   checking,
   readTextFile,
   writeTextFile,
+  readDocument,
+  writeDocument,
   knownAgents,
   pickFolder,
   pickFiles,
@@ -491,6 +493,8 @@ export default class KitchenSink extends View {
       await hc(["version"]);
       await readTextFile("/fixture/app/settings.json");
       await writeTextFile("/fixture/app/ks.txt", "ok", null);
+      await readDocument("kitchen-sink");
+      await writeDocument("kitchen-sink", { ok: true }, 0);
       await knownAgents();
       await pickFolder({ prompt: "Pick" });
       await pickFiles({ prompt: "Pick", multiple: true });

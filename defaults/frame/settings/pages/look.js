@@ -226,7 +226,7 @@ export const lookPage = {
     );
   },
 
-  themePicker(t, light) {
+  themePicker(t, light, available = themes()) {
     const s = settings();
     const current = light ? s.theme_light : s.theme_dark;
     return h_flex()
@@ -235,12 +235,11 @@ export const lookPage = {
       .gap(6)
       .children(
         // A theme named like a layout (themes/win98.json) is that layout's own.
-        themes()
+        available
           .filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !layouts().includes(x.name)))
           .map(({ name, colors: c }) => {
           const on = name === current;
           const label = name.replace(/[-_]+/g, " ").replace(/(^|\s)\p{L}/gu, (initial) => initial.toUpperCase());
-          const dot = (color) => div().w(6).h(6).rounded(3).bg(color);
           return this.pickerTile(t, on)
             .id(`st-t-${name}`)
             .role("button")
@@ -253,18 +252,16 @@ export const lookPage = {
               cx.notify();
             })
             .child(
-              v_flex()
-                .h(30)
+              h_flex()
+                .h(24)
                 .w_full()
-                .p(5)
-                .justify_end()
-                .gap(3)
-                .rounded(6)
+                .items_center()
+                .justify_center()
+                .rounded(5)
                 .border_1()
                 .border_color(t.border)
                 .bg(c.background)
-                .child(div().h(3).w(36).rounded(2).bg(c.terminal_foreground))
-                .child(h_flex().gap(4).child(dot(c.accent)).child(dot(c.ansi1)).child(dot(c.ansi2)).child(dot(c.ansi3)).child(dot(c.ansi5))),
+                .child(div().h(3).w(28).rounded(2).bg(c.terminal_foreground)),
             )
             .child(
               div().w_full().truncate().text_center().text_size(11).text_color(on ? t.foreground : t.muted).child(label),
@@ -360,6 +357,7 @@ export const lookPage = {
   look(t, cx) {
     const s = settings();
     const p = this.person;
+    const availableThemes = themes();
     const override = "This layout overrides your saved value.";
     // Numbers come back from the host as 32-bit floats: 1.1 reads as 1.100000023841858.
     const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-4 : a === b);
@@ -426,8 +424,8 @@ export const lookPage = {
         this.row(t, "Color mode", "Applies across layouts.", this.appearancePicker(t), "appearance"),
       ]))
       .child(this.group(t, "Theme", [
-        this.row(t, "Dark", null, this.themePicker(t, false)),
-        this.row(t, "Light", null, this.themePicker(t, true)),
+        this.row(t, "Dark", null, this.themePicker(t, false, availableThemes)),
+        this.row(t, "Light", null, this.themePicker(t, true, availableThemes)),
       ], "For the layout you're in: each layout keeps its own light and dark theme."))
       .child(this.group(t, "Size and fonts", typography));
   },

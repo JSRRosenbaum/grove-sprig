@@ -31,6 +31,14 @@ export function readTextFile(path: string, options?: { on?: string | null }): Pr
  * Rejects on a stale snapshot; existing files are replaced atomically. */
 export function writeTextFile(path: string, text: string, expected: string | null): Promise<null>;
 
+/** Reads a shared core document, with its compare-and-swap version. `on` routes to a machine's core. */
+export function readDocument(name: string, options?: { on?: string | null }): Promise<{ value: unknown; version: number }>;
+/** Writes a core document if its version still matches; a conflict returns the latest value and version. */
+export function writeDocument(name: string, value: unknown, version: number, options?: { on?: string | null }): Promise<
+  | { written: true; version: number }
+  | { written: false; value: unknown; version: number }
+>;
+
 /** The agents people can start from a menu (entries with `run` in programs.json), most picked
  *  first, and whether each is installed: asked of the shell agents start in (on another machine,
  *  `on`, its login/interactive shell when supported), at most once a minute per machine.
@@ -343,6 +351,12 @@ export function window(): {
   fullscreen: boolean;
   active: boolean;
   visible: boolean;
+  /** Name of the layout currently shown in this window. */
+  layout_name: string;
+  /** Selected source machine, including an empty endpoint; null means this computer. */
+  selected_machine: string | null;
+  /** GPUI's currently pending chord, in canonical keystroke notation. */
+  pending_keys: string[];
 } | null;
 
 /** Sets the OS window's title, which window switchers, taskbars and time trackers read. The last

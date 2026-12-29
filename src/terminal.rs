@@ -1059,6 +1059,10 @@ impl TerminalView {
         }
     }
 
+    pub fn selected_text(&self) -> Option<String> {
+        self.grid.borrow().vt.selection_text()
+    }
+
     pub fn selection(&self) -> Option<vt::SelectionPositions> {
         self.grid.borrow().vt.selection_positions()
     }

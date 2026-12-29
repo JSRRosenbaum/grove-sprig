@@ -6,6 +6,10 @@ use crate::{
 use serde_json::json;
 use std::{sync::mpsc, time::Duration};
 
+/// One layout warning per machine per this long: a link that flaps, or a layout
+/// two screens keep fighting over, must not open a toast every poll.
+pub const NOTICE_COOLDOWN: Duration = Duration::from_secs(600);
+
 #[derive(Default)]
 pub struct Slot {
     pub document: Option<Document>,
@@ -20,6 +24,9 @@ pub struct Slot {
     pub blocked: bool,
     pub error: Option<String>,
     pub notified_error: Option<String>,
+    /// When this machine last got a layout warning: a link that flaps every poll
+    /// must not open a toast every poll.
+    pub notified_at: Option<std::time::Instant>,
 }
 
 impl Slot {
@@ -46,6 +53,18 @@ impl Slot {
         }
         self.connected = connected;
         self.connected_since = since;
+    }
+
+    /// True when this machine may be warned again, recording the moment.
+    pub fn notice_due(&mut self, cooldown: Duration) -> bool {
+        if self.notified_at.is_some_and(|at| at.elapsed() < cooldown) { return false; }
+        self.notified_at = Some(std::time::Instant::now());
+        true
+    }
+
+    /// A machine that is fine again may be warned from scratch next time.
+    pub fn notice_cleared(&mut self) {
+        self.notified_at = None;
     }
 }
 
@@ -188,5 +207,23 @@ mod tests {
             assert!(reason.contains("cannot use machine"));
             assert!(reason.contains("run hc machine login"));
         }
+    }
+
+    #[test]
+    fn a_machine_gets_one_layout_warning_per_cooldown() {
+        let mut slot = Slot::default();
+        assert!(slot.notice_due(NOTICE_COOLDOWN), "the first warning must reach the person");
+        assert!(!slot.notice_due(NOTICE_COOLDOWN), "a failure repeating every poll must not toast");
+        assert!(!slot.notice_due(NOTICE_COOLDOWN));
+        slot.notice_cleared();
+        assert!(slot.notice_due(NOTICE_COOLDOWN), "a machine that recovered may warn again");
+    }
+
+    #[test]
+    fn a_warning_is_due_again_once_the_cooldown_has_passed() {
+        let mut slot = Slot::default();
+        slot.notified_at = Some(std::time::Instant::now());
+        assert!(slot.notice_due(Duration::ZERO), "a warning past its cooldown is due again");
+        assert!(!slot.notice_due(NOTICE_COOLDOWN), "and the new one starts a fresh cooldown");
     }
 }

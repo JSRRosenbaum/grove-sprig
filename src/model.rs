@@ -146,6 +146,21 @@ impl Tab {
         self.focused.clone().filter(|p| self.root.find(p).is_some()).or_else(|| self.root.panes().first().map(|n| n.id.clone()))
     }
 
+    /// The next pane in layout order, wrapping around.
+    pub fn cycle_pane(&self, forward: bool) -> Option<String> {
+        let panes = self.root.panes();
+        let current = self.focused_pane()?;
+        let index = panes.iter().position(|pane| pane.id == current)?;
+        let next = if forward { (index + 1) % panes.len() } else { (index + panes.len() - 1) % panes.len() };
+        Some(panes[next].id.clone())
+    }
+
+    /// Most recently focused pane that still exists.
+    pub fn last_pane(&self) -> Option<String> {
+        let current = self.focused_pane();
+        self.before.iter().rev().find(|id| Some(id.as_str()) != current.as_deref() && self.root.find(id).is_some()).cloned()
+    }
+
     /// What's drawn: only the zoomed pane when one is zoomed.
     pub fn shown(&self) -> &Node {
         self.zoomed.as_deref().and_then(|z| self.root.find(z)).unwrap_or(&self.root)

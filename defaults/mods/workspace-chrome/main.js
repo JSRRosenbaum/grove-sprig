@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, layout, settings } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -24,9 +24,10 @@ function toggleSidebar() {
 }
 
 export default class WorkspaceChrome extends View {
-  button(id, label, action) {
+  button(id, label, action, tooltip) {
     const t = theme();
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .when(Boolean(tooltip), el => el.tooltip(tooltip))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label);
   }
   render() {
@@ -50,6 +51,10 @@ export default class WorkspaceChrome extends View {
       .when(window()?.platform === "macos" && !window()?.fullscreen && !collapsed, el => el.pl(76))
       .when(!collapsed, el => el.child(h_flex().flex_1().gap(8).items_center().child(image("frame/welcome/herdr.png").size(20).rounded(5)).child(div().font_semibold().text_color(t.foreground).child("Herdr"))))
       .when(!collapsed, el => el.child(this.button("search", svg("mods/workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
+      .when(!collapsed, el => el.child(this.button("zoom-out", "−", () => run("app.zoom_out"), "Zoom out")))
+      .when(!collapsed, el => el.child(div().text_color(t.muted).text_size(11).child(`${Math.round((Number(settings()?.zoom) || 1) * 100)}%`)))
+      .when(!collapsed, el => el.child(this.button("zoom-in", "+", () => run("app.zoom_in"), "Zoom in")))
+      .when(!collapsed, el => el.child(this.button("zoom-reset", "↺", () => run("app.zoom_reset"), "Reset zoom")))
       // On the macOS rail the traffic lights fill the row; the agents list's » unfolds it.
       .when(!(collapsed && window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/workspace-chrome/sidebar.svg").size(15), toggleSidebar)));
   }

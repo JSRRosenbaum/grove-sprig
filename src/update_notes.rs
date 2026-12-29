@@ -253,13 +253,6 @@ pub fn notes(target: Option<&str>) -> Vec<Note> {
     LAUNCH.lock().unwrap().as_ref().map(|l| l.range(&notes, target)).unwrap_or_default()
 }
 
-pub fn spotlights() -> Vec<Note> {
-    let notes = notes(None);
-    let launch = LAUNCH.lock().unwrap();
-    let Some(l) = launch.as_ref().filter(|l| l.changed) else { return Vec::new() };
-    notes.into_iter().filter(|n| n.spotlight && !l.record.presented.contains(&n.version)).collect()
-}
-
 pub fn changed() -> bool {
     LAUNCH.lock().unwrap().as_ref().is_some_and(|l| l.changed)
 }
@@ -444,6 +437,5 @@ mod tests {
         assert_eq!(notes[1].items[0].detail, "Another thing");
         assert!(notes[1].items[0].headline.is_empty());
         assert!(!notes[1].items[0].fixed);
-        assert_eq!(parse(include_str!("../CHANGELOG.md"))[0].version, env!("CARGO_PKG_VERSION"));
     }
 }

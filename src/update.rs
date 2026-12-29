@@ -356,8 +356,24 @@ impl Updater {
     }
 }
 
+/// Where this binary runs from, its release folder and its sha256 — hashed once,
+/// because the About screen is what a bug report is written against. A release
+/// is the folder holding the binary, or the one above a `bin/` of its own.
+static ARTIFACT: std::sync::LazyLock<(String, String, String)> = std::sync::LazyLock::new(|| {
+    let exe = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok()).unwrap_or_default();
+    let name = |d: &std::path::Path| d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let release = match exe.parent() {
+        Some(d) if d.file_name().is_some_and(|n| n == "bin") => d.parent().map(name).unwrap_or_default(),
+        Some(d) => name(d),
+        None => String::new(),
+    };
+    let sha = std::fs::read(&exe).map(|bytes| sha256(&bytes)).unwrap_or_default();
+    (exe.display().to_string(), release, sha)
+});
+
 /// For the settings screen: both programs, what's waiting, when we last looked.
 pub fn status() -> serde_json::Value {
+    let (exe, release, sha) = ARTIFACT.clone();
     let (app, mode, ready, checked, failed, checks, checking) = {
         let state = UPDATER.state.lock().unwrap();
         let app = serde_json::json!({
@@ -367,6 +383,10 @@ pub fn status() -> serde_json::Value {
             "downloading": state.downloading,
             "error": state.error,
             "updates": checks_app().is_some() && !disabled_by_env(),
+            "exe": exe,
+            "release": release,
+            "sha256": sha,
+            "home": crate::mods::app_dir().display().to_string(),
         });
         (app, state.mode, state.ready.clone(), state.checked, state.check_failed, state.checks, state.checking || state.manual_check)
     };

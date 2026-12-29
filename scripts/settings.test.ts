@@ -85,6 +85,7 @@ function activeLayout(tree: Rendered, name: string) {
 let record = false;
 let platform = "linux";
 let herdEnabled = true;
+const sprigShared: Record<string, unknown> = {};
 const overlayChanges: unknown[][] = [];
 let wslList: { code: number; stdout: string; stderr: string } | Error;
 const commands: string[] = [];
@@ -119,8 +120,8 @@ mock.module("herdr", () => ({
   },
   layoutOptions: () => ({}),
   unavailableLayoutOptions: () => unavailable,
-  shared: (key: string) => key === "herd.enabled" ? herdEnabled : shown.name,
-  home: () => "/home", appHome: () => "/home", setShared: () => {},
+  shared: (key: string) => key in sprigShared ? sprigShared[key] : key === "herd.enabled" ? herdEnabled : shown.name,
+  home: () => "/home", appHome: () => "/home", setShared: (key: string, value: unknown) => { sprigShared[key] = value; },
   notify: (n: any) => { disk.toasts.push(n); },
   readTextFile: async () => {
     if (disk.readFail) throw new Error(disk.readFail);
@@ -613,6 +614,34 @@ test("broken settings.json shows a warning with the current section", async () =
   } finally {
     record = false;
     Object.assign(globalThis, { window: previous });
+  }
+});
+
+test("Sprig settings control sidebar and agent display flags", () => {
+  for (const key of Object.keys(sprigShared)) delete sprigShared[key];
+  const view = new Settings();
+  const cx = { notify() {} };
+  const t = {
+    border: "#333", background: "#111", foreground: "#eee", dim: "#aaa", accent: "#abc",
+    accent_foreground: "#000", control: "#222", controlHover: "#333", subtleBorder: "#444",
+    switchOff: "#555", switchOffHover: "#666",
+  };
+  record = true;
+  try {
+    let tree = view.sprig(t, cx);
+    control(tree, "st-sprig-ratio-plus")?.click?.(null, cx);
+    expect(sprigShared["rowan.sidebar.fontRatio"]).toBe(0.85);
+    tree = view.sprig(t, cx);
+    control(tree, "st-sprig-ratio-minus")?.click?.(null, cx);
+    expect(sprigShared["rowan.sidebar.fontRatio"]).toBe(0.8);
+    control(tree, "st-sprig-footer")?.click?.(null, cx);
+    expect(sprigShared["rowan.sidebar.footer"]).toBe(false);
+    control(tree, "st-sprig-offline")?.click?.(null, cx);
+    expect(sprigShared["rowan.sidebar.offlineDim"]).toBe(false);
+    control(tree, "st-sprig-agent-details")?.click?.(null, cx);
+    expect(sprigShared["rowan.agents.details"]).toBe(false);
+  } finally {
+    record = false;
   }
 });
 

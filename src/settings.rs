@@ -95,10 +95,56 @@ fn preset(name: &str) -> Option<&'static Palette> {
 
 /// The shipped theme files (defaults/themes), written to `themes/` when missing.
 const THEMES: &[(&str, &str)] = &[
+    ("rowan-terminal", include_str!("../defaults/themes/rowan-terminal.json")),
     ("atom-one-dark", include_str!("../defaults/themes/atom-one-dark.json")),
     ("win98", include_str!("../defaults/themes/win98.json")),
+    ("catppuccin-mocha", include_str!("../defaults/themes/catppuccin-mocha.json")),
+    ("catppuccin-latte", include_str!("../defaults/themes/catppuccin-latte.json")),
+    ("gruvbox-dark", include_str!("../defaults/themes/gruvbox-dark.json")),
+    ("gruvbox-light", include_str!("../defaults/themes/gruvbox-light.json")),
+    ("tokyo-night", include_str!("../defaults/themes/tokyo-night.json")),
+    ("tokyo-day", include_str!("../defaults/themes/tokyo-day.json")),
+    ("dracula", include_str!("../defaults/themes/dracula.json")),
+    ("nord", include_str!("../defaults/themes/nord.json")),
+    ("solarized-dark", include_str!("../defaults/themes/solarized-dark.json")),
+    ("solarized-light", include_str!("../defaults/themes/solarized-light.json")),
+    ("monokai", include_str!("../defaults/themes/monokai.json")),
+    ("rose-pine", include_str!("../defaults/themes/rose-pine.json")),
+    ("everforest-dark", include_str!("../defaults/themes/everforest-dark.json")),
+    ("one-dark", include_str!("../defaults/themes/one-dark.json")),
+    ("ayu-dark", include_str!("../defaults/themes/ayu-dark.json")),
+    ("ayu-light", include_str!("../defaults/themes/ayu-light.json")),
+    ("kanagawa", include_str!("../defaults/themes/kanagawa.json")),
+    ("midnight", include_str!("../defaults/themes/midnight.json")),
+    ("synthwave-84", include_str!("../defaults/themes/synthwave-84.json")),
+    ("github-dark", include_str!("../defaults/themes/github-dark.json")),
+    ("github-light", include_str!("../defaults/themes/github-light.json")),
+    ("material-dark", include_str!("../defaults/themes/material-dark.json")),
+    ("horizon", include_str!("../defaults/themes/horizon.json")),
+    ("palenight", include_str!("../defaults/themes/palenight.json")),
+    ("vesper", include_str!("../defaults/themes/vesper.json")),
+    ("poimandres", include_str!("../defaults/themes/poimandres.json")),
+    ("vitesse-dark", include_str!("../defaults/themes/vitesse-dark.json")),
+    ("vitesse-light", include_str!("../defaults/themes/vitesse-light.json")),
+    ("catppuccin-frappe", include_str!("../defaults/themes/catppuccin-frappe.json")),
+    ("catppuccin-macchiato", include_str!("../defaults/themes/catppuccin-macchiato.json")),
+    ("night-owl", include_str!("../defaults/themes/night-owl.json")),
+    ("oxocarbon", include_str!("../defaults/themes/oxocarbon.json")),
+    ("mellow", include_str!("../defaults/themes/mellow.json")),
+    ("moonlight", include_str!("../defaults/themes/moonlight.json")),
+    ("min-light", include_str!("../defaults/themes/min-light.json")),
+    ("min-dark", include_str!("../defaults/themes/min-dark.json")),
 ];
-pub const SHIPPED_THEMES: &[&str] = &["atom-one-dark", "win98"];
+pub const SHIPPED_THEMES: &[&str] = &[
+    "rowan-terminal", "atom-one-dark", "win98",
+    "catppuccin-mocha", "catppuccin-latte", "gruvbox-dark", "gruvbox-light",
+    "tokyo-night", "tokyo-day", "dracula", "nord", "solarized-dark", "solarized-light",
+    "monokai", "rose-pine", "everforest-dark", "one-dark", "ayu-dark", "ayu-light",
+    "kanagawa", "midnight", "synthwave-84", "github-dark", "github-light",
+    "material-dark", "horizon", "palenight", "vesper", "poimandres",
+    "vitesse-dark", "vitesse-light", "catppuccin-frappe", "catppuccin-macchiato",
+    "night-owl", "oxocarbon", "mellow", "moonlight", "min-light", "min-dark",
+];
 
 /// `themes/<name>.json`: a palette, plus `colors` overrides like settings.json's.
 #[derive(Deserialize)]
@@ -167,6 +213,7 @@ pub fn install_themes() {
     for (name, text) in THEMES {
         install_theme(&theme_path(name), name, text);
     }
+    THEMES_CACHE.with(|cache| *cache.borrow_mut() = None);
 }
 
 fn install_theme(path: &std::path::Path, name: &str, text: &str) {
@@ -267,23 +314,56 @@ fn is_light(c: u32) -> bool {
     0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0) > 0.5
 }
 
-/// Every theme that can be shown, presets first, each with its colors
-/// (the settings screen draws them as swatches).
-pub fn themes() -> Vec<(String, Theme)> {
-    let mut files: Vec<String> = std::fs::read_dir(crate::mods::app_dir().join("themes"))
+thread_local! {
+    static THEMES_CACHE: RefCell<Option<(Vec<(String, u128, u64)>, Vec<(String, Theme, bool)>)>> = const { RefCell::new(None) };
+}
+
+fn themes_stamp(folder: &std::path::Path) -> Vec<(String, u128, u64)> {
+    let mut stamp: Vec<_> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_owned))
-        .filter(|n| !PRESETS.contains(&n.as_str()))
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.strip_suffix(".json")?.to_owned();
+            let metadata = entry.metadata().ok()?;
+            let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+            Some((name, modified, metadata.len()))
+        })
         .collect();
-    files.sort();
-    PRESETS
-        .iter()
-        .map(|n| n.to_string())
-        .chain(files)
-        .filter_map(|n| palette(&n).ok().map(|(p, o)| (n, resolve(&p, &o))))
-        .collect()
+    stamp.sort();
+    stamp
+}
+
+/// Every theme that can be shown, presets first, each with its colors and
+/// whether it is light (the settings screen draws them as swatches).
+pub fn themes() -> Vec<(String, Theme, bool)> {
+    let folder = crate::mods::app_dir().join("themes");
+    let stamp = themes_stamp(&folder);
+    THEMES_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((cached, value)) = cache.as_ref()
+            && *cached == stamp
+        {
+            return value.clone();
+        }
+        let files: Vec<String> = stamp
+            .iter()
+            .map(|(name, _, _)| name.clone())
+            .filter(|n| !PRESETS.contains(&n.as_str()))
+            .collect();
+        let value: Vec<_> = PRESETS
+            .iter()
+            .map(|n| n.to_string())
+            .chain(files)
+            .filter_map(|n| {
+                let (p, o) = palette(&n).ok()?;
+                let light = is_light(p.background);
+                Some((n, resolve(&p, &o), light))
+            })
+            .collect();
+        *cache = Some((stamp, value.clone()));
+        value
+    })
 }
 
 fn hex(c: u32) -> String {
@@ -739,8 +819,8 @@ thread_local! {
         RefCell::new((Rc::new(Settings::default()), Rc::new(resolve(&GRAPHITE, &BTreeMap::new()))));
 }
 
-const ZOOM_MIN: f32 = 0.5;
-const ZOOM_MAX: f32 = 3.0;
+pub(crate) const ZOOM_MIN: f32 = 0.5;
+pub(crate) const ZOOM_MAX: f32 = 3.0;
 
 pub fn get() -> Rc<Settings> {
     CURRENT.with(|c| c.borrow().0.clone())

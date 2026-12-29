@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "project": "grove-sprig",
+  "canonical_repository": "https://github.com/JSRRosenbaum/grove-sprig",
+  "app": {
+    "upstream": "https://github.com/herdrdev/herdr-app",
+    "upstream_base": "51704c84ae953579165ea68210111b4cdb20f0fd",
+    "imported_fork": "https://github.com/JSRRosenbaum/herdr-app",
+    "imported_revision": "51704c84ae953579165ea68210111b4cdb20f0fd",
+    "source_version": "0.1.21",
+    "source_directory": "."
+  },
+  "customizations": {
+    "upstream": "https://github.com/kyle-avrett/herdr-square-dracula",
+    "upstream_base": "e7640bf166257abaecca27c0fcf8a3190b315cfc",
+    "imported_fork": "https://github.com/JSRRosenbaum/herdr-square-dracula",
+    "imported_revision": "28e57d8072f3c756586094d5e8f8e288d3e3c256",
+    "source_directory": "sprig"
+  },
+  "core": {
+    "upstream": "https://github.com/herdrdev/herdr-core",
+    "revision": "d21484342a1431b018f41e753b328ad049983649",
+    "source_version": "0.1.23",
+    "includes_unreleased": false,
+    "ghostty_revision": "1e5cdb865807abc990181efb8ebfa9122955cce2",
+    "sprig_patches": []
+  },
+  "renderer": {
+    "repository": "https://github.com/ghostty-org/ghostty",
+    "revision": "291fd050b9e9c293c8adb6a140742649b7e42d3a",
+    "directory": "vendor/ghostty"
+  },
+  "qualified_build": {
+    "rust": "1.95.0",
+    "zig": "0.16.0",
+    "core": "0.1.17"
+  },
+  "latest_observed": {
+    "checked_on": "2026-12-29",
+    "app_stable": "0.1.21",
+    "app_stable_revision": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+    "app_master_revision": "51704c84ae953579165ea68210111b4cdb20f0fd",
+    "core": "0.1.23",
+    "layout_upstream_revision": "e7640bf166257abaecca27c0fcf8a3190b315cfc",
+    "adopted": true
+  }
+}
