@@ -67,7 +67,7 @@ async function setup(documents = new Map()) {
       },
       shared: key => values.get(key), setShared: (key, value) => values.set(key, value),
       theme: () => ({dim: 'dim', foreground: 'fg', selected: 'selected', hover: 'hover', chrome: 'chrome', unknown: 'unknown',
-        idle: 'green', working: 'amber', blocked: 'red', ansi15: 'white'}),
+        border: 'border', offline: 'offline', idle: 'green', working: 'amber', blocked: 'red', ansi15: 'white'}),
       window: () => ({active: world.active ?? false, layout_name: world.layout}), keys: () => world.keys, openOverlay: spec => calls.push({name: 'openOverlay', spec}), exec: (...args) => world.exec(...args), hc: args => world.hc(args), watchFolder: () => new Promise(() => {}), nextCommand() {},
       readDocument: (...args) => world.readDocument(...args), writeDocument: (...args) => world.writeDocument(...args),
     },
@@ -618,7 +618,7 @@ test('heading click jitter folds but cancelled, stale and cross-herd drags never
   }
 });
 
- test('workspace rows show names and reveal stable tags on hover, never branch metadata', async () => {
+ test('workspace rows show names and expose stable tags as hover tooltips, never branch metadata', async () => {
   const {mod, world} = await setup();
   const texts = node => typeof node === 'string' ? [node] : node?.items?.flatMap(texts) ?? [];
   const find = (node, id) => node?.idValue === id ? node : node?.items?.map(x => find(x, id)).find(Boolean);
@@ -631,11 +631,13 @@ test('heading click jitter folds but cancelled, stale and cross-herd drags never
     const row = find(mod.render({spawn: fn => fn()}), 'space-a');
     const rendered = texts(row);
     assert.ok(rendered.includes('Graph UI'));
-    assert.ok(!rendered.includes(mod.label(workspace)), 'workspace id is hidden until hover');
+    assert.equal(row.hint, mod.label(workspace), 'workspace id is exposed in the native tooltip');
+    assert.ok(!rendered.includes(mod.label(workspace)), 'workspace id is not rendered inline');
     assert.ok(!rendered.some(text => text.includes(branch)));
     row.hover(true, {notify() {}, stop_propagation() {}});
     const hovered = find(mod.render({spawn: fn => fn()}), 'space-a');
-    assert.ok(texts(hovered).includes(mod.label(workspace)), 'hover immediately reveals the workspace id');
+    assert.equal(hovered.hint, mod.label(workspace));
+    assert.ok(!texts(hovered).includes(mod.label(workspace)), 'hover keeps the id in the tooltip, not the row');
   }
 });
 
@@ -726,33 +728,40 @@ test('rebuilt profile identity retains herd position and visible workspace tags'
   assert.equal(mod.state.profiles['id:old'], undefined);
 });
 
-test('machine headings expose green, amber, and red status tones', async () => {
+test('machine headings expose green, amber, dark offline and optional red tones', async () => {
   const {api} = await setup();
-  const t = {idle: 'green', working: 'amber', blocked: 'red'};
+  const t = {idle: 'green', working: 'amber', blocked: 'red', offline: 'dark'};
   assert.equal(api.machineTone(t, 'ready', 'connected'), 'green');
   assert.equal(api.machineTone(t, 'loading', 'connected'), 'amber');
   assert.equal(api.machineTone(t, 'unavailable', 'connecting'), 'amber');
-  assert.equal(api.machineTone(t, 'unavailable', 'unreachable'), 'red');
+  assert.equal(api.machineTone(t, 'unavailable', 'unreachable'), 'dark');
+  assert.equal(api.machineTone(t, 'unavailable', 'unreachable', false, false), 'red');
   assert.equal(api.machineTone(t, 'unavailable', 'connected', true), 'amber');
 });
 
-test('herd tabs can be removed without losing members and the last herd remains', async () => {
-  const {mod, world, saved} = await setup();
+test('herd tabs only switch, and empty herds disappear after their last machine moves', async () => {
+  const {mod, world} = await setup();
   const find = (node, id) => node?.idValue === id ? node : node?.items?.map(x => find(x, id)).find(Boolean);
+  world.spaces = [space('ash/one', 'ash')]; world.machines.push({name: 'ash', layout: 'ready'});
+  mod.machines = [{id: 'ash-id', name: 'ash'}]; mod.inventory(world.spaces);
   mod.state.herds = [
     {id: 0, members: ['@local'], last: null, sectionOrder: true},
-    {id: 1, members: ['id:ash'], last: null, sectionOrder: true},
+    {id: 1, members: ['id:ash-id'], last: null, sectionOrder: true},
   ];
   mod.state.active = 1; mod.save();
   const before = mod.render({spawn: fn => fn()});
-  assert.ok(find(before, 'herd-remove-1'));
-  mod.command('herd-remove:1');
-  assert.deepEqual(mod.state.herds.map(h => h.id), [0]);
+  assert.ok(find(before, 'herd-1'));
+  assert.equal(find(before, 'herd-remove-1'), undefined, 'herd tabs have no remove control');
+  mod.command('herd-select:0');
   assert.equal(mod.state.active, 0);
-  assert.ok(mod.state.herds[0].members.includes('id:ash'), 'removed herd membership is preserved');
-  assert.equal(JSON.parse(saved.get('rowan.state')).active, 0);
-  mod.command('herd-remove:0');
-  assert.deepEqual(mod.state.herds.map(h => h.id), [0], 'the last herd cannot be removed');
+  assert.deepEqual(mod.state.herds.map(h => h.id), [0, 1]);
+  mod.command('machine-move:ash:0');
+  assert.deepEqual(mod.state.herds.map(h => h.id), [0], 'emptied herd is removed');
+  assert.ok(mod.state.herds[0].members.includes('id:ash-id'));
+  mod.moveToNewHerd('id:ash-id');
+  assert.equal(mod.state.active, 1);
+  assert.ok(mod.state.herds.find(h => h.id === 1).members.includes('id:ash-id'));
+  assert.deepEqual(mod.state.herds.map(h => h.id), [0, 1]);
 });
 
 test('rebuilt machine retry persists successful removal and never repairs ordinary offline peers', async () => {

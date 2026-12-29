@@ -27,11 +27,11 @@ export function tone(t, status) {
 }
 
 /// Machine headings use an R/A/G status color: ready is green, loading or
-/// reconnecting is amber, and anything else (including offline) is red.
-export function machineTone(t, layout, state, busy = false) {
+/// reconnecting is amber, and offline is a dark tone by default.
+export function machineTone(t, layout, state, busy = false, dimOffline = true) {
   if (layout === "ready") return t.idle;
   if (layout === "loading" || busy || state === "connecting" || state === "reconnecting") return t.working;
-  return t.blocked;
+  return dimOffline ? (t.offline ?? t.border ?? t.dim ?? t.unknown) : t.blocked;
 }
 
 export default class Spaces extends View {
@@ -49,6 +49,7 @@ export default class Spaces extends View {
       herds: [{id: 0, members: ["@local"], last: null}], active: 0, labels: {}, nextLabel: 1
     };
     this.state.profiles ??= {};
+    this.pruneEmptyHerds(null, this.state.active);
     this.menuMachine = null; this.selecting = null; this.scopeJson = "";
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
@@ -57,6 +58,15 @@ export default class Spaces extends View {
   }
   save() { localStorage.setItem("rowan.state", JSON.stringify(this.state)); }
   herd() { return this.state.herds.find(h => h.id === this.state.active) || this.state.herds[0]; }
+  pruneEmptyHerds(preferId = null, keepId = null) {
+    const kept = this.state.herds.filter(h => h.members.length > 0 || h.id === keepId);
+    if (!kept.length) kept.push({id: 0, members: [], last: null, sectionOrder: true});
+    this.state.herds = kept;
+    if (!this.state.herds.some(h => h.id === this.state.active)) {
+      const preferred = preferId != null ? this.state.herds.find(h => h.id === preferId) : null;
+      this.state.active = (preferred ?? this.state.herds[0]).id;
+    }
+  }
   machineKey(machine) {
     if (machine == null) return "@local";
     const current = this.machines.find(m => m.name === machine && m.id);
@@ -183,7 +193,9 @@ export default class Spaces extends View {
     if (!target || id === this.state.active) return;
     this.remember(spaces(), panes()); this.selecting = null;
     this.drag = null; this.machineDrag = null;
-    this.state.active = id; this.menuMachine = null; this.save();
+    this.state.active = id; this.menuMachine = null;
+    this.pruneEmptyHerds(id, id);
+    this.save();
     const available = spaces().filter(s => target.members.includes(this.machineKey(s.machine)) &&
       machines().some(m => m.name === s.machine && m.layout === "ready"));
     const remembered = available.find(s => s.id === target.last?.space);
@@ -242,7 +254,6 @@ export default class Spaces extends View {
     if (c === "inspect") setShared("rowan.sidebar.inspect", {state: this.state, order: this.ordered().map(r => r.w.id), repos: this.ordered().filter(r => r.g).map(r => r.g.repo), hierarchy: [...this.hierarchy.values()].map(s => ({machine: s.on, identity: s.identity, attempted: s.attempted, busy: s.busy, error: s.error}))});
     else if (c.startsWith("active:")) this.activeCommand(c.slice(7));
     else if (c === "herd-add") this.addHerd();
-    else if (/^herd-remove:\d+$/.test(c)) this.removeHerd(Number(c.slice(12)), cx);
     else if (/^herd-select:\d+$/.test(c)) this.switchHerd(Number(c.slice(12)));
     else if (c.startsWith("machine-reorder:")) {
       const match = /^machine-reorder:([^:]+):(up|down)$/.exec(c);
@@ -338,32 +349,8 @@ export default class Spaces extends View {
   }
   addHerd() {
     const id = Math.max(...this.state.herds.map(x => x.id)) + 1;
-    this.state.herds.push({id, members: [], last: null, sectionOrder: true}); this.save(); this.switchHerd(id);
-  }
-  removeHerd(id, cx) {
-    if (this.state.herds.length <= 1) return;
-    const index = this.state.herds.findIndex(h => h.id === id);
-    if (index < 0) return;
-    const removed = this.state.herds[index];
-    const active = this.state.active === id;
-    this.state.herds.splice(index, 1);
-    const target = this.state.herds[Math.min(index, this.state.herds.length - 1)];
-    for (const member of removed.members) if (!target.members.includes(member)) target.members.push(member);
-    if (active) {
-      this.remember(spaces(), panes());
-      this.selecting = null; this.drag = null; this.machineDrag = null; this.menuMachine = null;
-      this.state.active = target.id;
-      this.save();
-      const available = spaces().filter(s => target.members.includes(this.machineKey(s.machine)) &&
-        machines().some(m => m.name === s.machine && m.layout === "ready"));
-      const remembered = available.find(s => s.id === target.last?.space);
-      const first = this.ordered().map(r => r.w).find(s => available.some(a => a.id === s.id)) ?? available[0];
-      if (remembered) this.select(remembered, target.last);
-      else if (first) this.select(first, null);
-    } else {
-      this.save();
-    }
-    cx?.notify?.();
+    this.state.herds.push({id, members: [], last: null, sectionOrder: true}); this.switchHerd(id);
+    this.save();
   }
   toggleMachine(key) {
     const machine = this.machineName(key);
@@ -478,7 +465,24 @@ export default class Spaces extends View {
   moveMachine(key, target) {
     if (target.members.includes(key)) { this.menuMachine = null; return; }
     for (const h of this.state.herds) h.members = h.members.filter(k => k !== key);
-    target.members.push(key); this.menuMachine = null; this.save();
+    target.members.push(key);
+    this.pruneEmptyHerds(target.id);
+    this.menuMachine = null; this.save();
+  }
+  moveToNewHerd(key) {
+    if (!this.state.herds.some(h => h.members.includes(key))) return;
+    this.remember(spaces(), panes());
+    for (const h of this.state.herds) h.members = h.members.filter(k => k !== key);
+    const id = Math.max(0, ...this.state.herds.map(x => x.id)) + 1;
+    const target = {id, members: [key], last: null, sectionOrder: true};
+    this.state.herds.push(target);
+    this.pruneEmptyHerds(id, id);
+    this.state.active = id; this.menuMachine = null; this.selecting = null;
+    this.save();
+    const available = spaces().filter(s => this.machineKey(s.machine) === key &&
+      machines().some(m => m.name === s.machine && m.layout === "ready"));
+    const first = this.ordered().map(r => r.w).find(s => available.some(a => a.id === s.id)) ?? available[0];
+    if (first) this.select(first, null);
   }
   checkNew(cx) {
     const now = Date.now();
@@ -679,6 +683,7 @@ export default class Spaces extends View {
           `name:${machine}`;
         for (const herd of this.state.herds) herd.members = herd.members.filter(member => member !== key);
         delete this.state.profiles[key];
+        this.pruneEmptyHerds();
         this.save();
         this.menuMachine = null;
         this.refreshMachines(cx);
@@ -830,6 +835,7 @@ export default class Spaces extends View {
     const below = drop && all.findIndex(s => s.id === this.drag.id) < all.findIndex(s => s.id === w.id);
     const line = h_flex().relative().id(`space-${w.id}`).h(this.metrics.rowHeight).flex_none().px(compact ? 3 : 14).gap(4).items_center()
       .when(active, e => e.bg(t.selected)).hover(e => e.bg(t.hover)).cursor_pointer()
+      .tooltip(this.label(w) || "…")
       .when(this.cursor === w.id, e => e.border_1().border_color(t.accent))
       .on_hover((on, cx) => {
         this.hoveredSpace = on ? w.id : this.hoveredSpace === w.id ? null : this.hoveredSpace;
@@ -849,12 +855,8 @@ export default class Spaces extends View {
         .child(r.foldRepo ? (this.repoFolded.has(r.foldRepo) ? "▸" : "▾") : (r.tree || ""))))
       .child(div().w(this.metrics.fontSize * 0.8).flex_none().text_color(ready ? tone(t, status) : t.muted)
         .child(ready ? glyph(status) : "·"));
-    if (compact) return line.tooltip(this.label(w) || "…").when(this.hoveredSpace === w.id,
-      e => e.child(div().text_color(t.muted).child(this.label(w) || "…")));
+    if (compact) return line;
     return line
-      .when(this.hoveredSpace === w.id, e => e.child(div().id(`space-id-${w.id}`)
-        .w(Math.ceil(this.metrics.fontSize * 2.8)).flex_none().text_right().text_color(t.muted)
-        .child(this.label(w) || "…")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground)
         .when(active, e => e.font_semibold()).child(w.name))
       .when(this.hoveredSpace === w.id, e => e
@@ -868,13 +870,14 @@ export default class Spaces extends View {
   grouped(t, compact, rows, machines) {
     const h = this.herd();
     const keys = h.members;
+    const dimOffline = shared("rowan.sidebar.offlineDim") !== false;
     return keys.flatMap((key, index) => {
       const machine = this.machineName(key);
       const layout = machines.find(m => m.name === machine)?.layout;
       const repair = this.reconnecting[machine];
       const profile = this.machines.find(m => m.name === machine) ?? repair?.machine;
       const rebuilt = this.rebuilt(profile) || Boolean(repair);
-      const statusTone = machineTone(t, layout, profile?.state, repair?.busy);
+      const statusTone = machineTone(t, layout, profile?.state, repair?.busy, dimOffline);
       const folded = this.folded.has(machine), mine = rows.filter(r => this.machineKey(r.w.machine) === key);
       const drop = this.machineDrag?.moved && this.machineDrag.over === key;
       const below = drop && keys.indexOf(this.machineDrag.key) < index;
@@ -901,8 +904,7 @@ export default class Spaces extends View {
           .on_mouse_down("left", (_e,cx) => cx.stop_propagation())
           .on_click((_e,cx) => { cx.stop_propagation(); this.reconnect(profile, cx); })
           .child(repair?.busy ? "Connecting…" : "Connect")))
-        .when(layout !== "ready" && !rebuilt, e => e.child(div().flex_none().text_color(statusTone)
-          .child(layout === "loading" ? "…" : "!")));
+        .when(layout === "loading" && !rebuilt, e => e.child(div().flex_none().text_color(statusTone).child("…")));
       const menu = this.menuMachine === key ? [
         ...[[-1, "Move section up"], [1, "Move section down"]].filter(([direction]) => keys[index + direction]).map(([direction, label]) =>
           h_flex().id(`reorder-${key}-${direction}`).h(this.metrics.rowHeight + 4).px(14)
@@ -912,6 +914,9 @@ export default class Spaces extends View {
           .text_size(this.metrics.fontSize).text_color(t.foreground).cursor_pointer().hover(e => e.bg(t.hover))
           .on_click((_e,cx) => { this.moveMachine(key, target); cx.notify(); })
           .child(`Move to herd ${target.id}${target.id === h.id ? " ✓" : ""}`)),
+        h_flex().id(`move-${key}-new`).h(this.metrics.rowHeight + 4).px(14)
+          .text_size(this.metrics.fontSize).text_color(t.foreground).cursor_pointer().hover(e => e.bg(t.hover))
+          .on_click((_e,cx) => { this.moveToNewHerd(key); cx.notify(); }).child("Move to new herd"),
         ...(layout === "ready" ? [div().h(this.metrics.rowHeight + 4).px(14).text_color(t.foreground)
           .cursor_pointer().on_click(() => run("space.new", {machine: machine ?? ""})).child("New workspace")] : []),
         ...(machine ? [div().h(this.metrics.rowHeight + 4).px(14).text_color(t.blocked)
@@ -972,12 +977,10 @@ export default class Spaces extends View {
     const json = JSON.stringify(scope);
     if (json !== this.scopeJson) { this.scopeJson = json; setShared("rowan.sidebar.scope", scope); }
     const tabs = h_flex().w_full().h(this.metrics.rowHeight + 6).flex_none().px(14).gap(3).items_center().justify_center().text_size(this.metrics.fontSize).text_color(t.muted);
-    for (const item of this.state.herds) tabs.child(h_flex().id(`herd-${item.id}`).px(5).py(3).gap(2).items_center().cursor_pointer().when(item.id === h.id, e => e.bg(t.selected).text_color(t.foreground)).hover(e => e.bg(t.hover)).on_click((_e,cx) => { this.switchHerd(item.id); cx.notify(); })
-      .child(String(item.id))
-      .when(this.state.herds.length > 1, e => e.child(div().id(`herd-remove-${item.id}`).px(2).flex_none()
-        .text_color(t.muted).hover(s => s.text_color(t.blocked)).tooltip(`Remove herd ${item.id}`)
-        .on_mouse_down("left", (_e,cx) => cx.stop_propagation())
-        .on_click((_e,cx) => { cx.stop_propagation(); this.removeHerd(item.id, cx); cx.notify(); }).child("×"))));
+    for (const item of this.state.herds) tabs.child(h_flex().id(`herd-${item.id}`).px(5).py(3).gap(2).items_center().cursor_pointer()
+      .when(item.id === h.id, e => e.bg(t.selected).text_color(t.foreground)).hover(e => e.bg(t.hover))
+      .tooltip(`Herd ${item.id}`).on_click((_e,cx) => { this.switchHerd(item.id); cx.notify(); })
+      .child(String(item.id)));
     tabs.child(div().id("herd-add").px(5).cursor_pointer().hover(e => e.bg(t.hover)).on_click((_e,cx) => { this.addHerd(); cx.notify(); }).child("+"));
     const ratioControl = (id, label, hint, action) => div().id(id).px(3).cursor_pointer()
       .text_color(t.muted).hover(e => e.text_color(t.foreground).bg(t.hover))
@@ -997,12 +1000,13 @@ export default class Spaces extends View {
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().mode("always")
         .when(h.members.length === 0, e => e.child(div().id("empty-herd").px(12).py(8).text_color(t.dim).child("Empty herd — move a machine here from its heading menu.")))
         .children(this.grouped(t, compact, rows, inventory)))
-      .child(h_flex().id("sidebar-help").h(this.metrics.rowHeight + 4).flex_none().items_center().justify_center()
-        .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => legacyHelp ? run("mod.open", {name: "rowan-help"}) : run("app.help"))))
-      .when(!compact, e => e.child(h_flex().id("sidebar-font-controls").px(14)
-        .h(this.metrics.rowHeight + 4).flex_none().gap(3).items_center().justify_center()
-        .child(ratioControl("sidebar-font-smaller", "−", "Smaller sidebar text", () => this.command("font-smaller")))
-        .child(ratioControl("sidebar-font-reset", `${Math.round(this.metrics.ratio * 100)}%`, "Sidebar text / terminal text. Click to reset to 80%.", () => this.command("font-reset")))
-        .child(ratioControl("sidebar-font-larger", "+", "Larger sidebar text", () => this.command("font-larger")))));
+      .when(shared("rowan.sidebar.footer") !== false, e => e
+        .child(h_flex().id("sidebar-help").h(this.metrics.rowHeight + 4).flex_none().items_center().justify_center()
+          .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => legacyHelp ? run("mod.open", {name: "rowan-help"}) : run("app.help"))))
+        .when(!compact, e => e.child(h_flex().id("sidebar-font-controls").px(14)
+          .h(this.metrics.rowHeight + 4).flex_none().gap(3).items_center().justify_center()
+          .child(ratioControl("sidebar-font-smaller", "−", "Smaller sidebar text", () => this.command("font-smaller")))
+          .child(ratioControl("sidebar-font-reset", `${Math.round(this.metrics.ratio * 100)}%`, "Sidebar text / terminal text. Click to reset to 80%.", () => this.command("font-reset")))
+          .child(ratioControl("sidebar-font-larger", "+", "Larger sidebar text", () => this.command("font-larger"))))));
   }
 }

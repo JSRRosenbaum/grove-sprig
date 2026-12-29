@@ -438,8 +438,9 @@ export default class Agents extends View {
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || isPinned;
       const name = full ? scope?.labels?.[a.space] || a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
-      const info = metadataLines(metadata(all.find(k => k.address === a.address), now));
-      const secondary = full && more ? [more, ...info] : info;
+      const info = shared("rowan.agents.details") === false ? [] : metadataLines(metadata(all.find(k => k.address === a.address), now));
+      const detailsLine = info.join(" · ");
+      const secondary = [full && more ? more : null, detailsLine || null].filter(Boolean);
       const line = h_flex()
         .id(`ag-${a.address}`)
         .px(16)

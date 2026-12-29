@@ -2,6 +2,31 @@
 
 Canonical source: https://github.com/JSRRosenbaum/grove-sprig (`main`).
 
+## Sprig settings, sidebar and rosenbaum.cv themes — 2026-12-29
+
+The Settings window now has a **Sprig** section with sidebar text size,
+sidebar footer, dimmed offline machine headings and agent details controls.
+Agent detail lines are condensed into a single compact line when shown, and
+can be hidden from that section.
+The sidebar also follows the requested display rules: herd tabs only switch
+(each herd has no per-tab remove control and disappears after its last machine
+moves away), workspaces expose their stable IDs through the native hover
+tooltip instead of inline hover text, offline machine headings use the dark
+`offline` tone without an exclamation mark, and the move menu can place a
+machine in a new herd.
+
+The 36 terminal themes from the rosenbaum.cv palette collection are shipped in
+`defaults/themes/` and registered in `THEMES` / `SHIPPED_THEMES`, so Settings →
+Look → Theme lists them alongside the existing themes (and custom themes).
+They include Catppuccin Mocha/Latte/Frappé/Macchiato, Gruvbox Dark/Light,
+Tokyo Night/Day, Dracula, Nord, Solarized Dark/Light, Monokai, Rosé Pine,
+Everforest Dark, One Dark, Ayu Dark/Light, Kanagawa, Midnight, Synthwave '84,
+GitHub Dark/Light, Material Dark, Horizon, Palenight, Vesper, Poimandres,
+Vitesse Dark/Light, Night Owl, Oxocarbon, Mellow, Moonlight and Min Dark/Light.
+The app writes them into the app home at launch, like the other shipped themes.
+The automatic upstream What's New window is suppressed on launch in Sprig;
+release notes remain available from Settings and `app.whats_new`.
+
 ## Sprig 0.1.21 rebase — 2026-12-29
 
 The app now sits on upstream Herdr **0.1.21** (`4e6c8b3`), merging the Sprig
@@ -39,7 +64,7 @@ carries the cross-built `herdr-app.exe` `0.1.21` (SHA-256
 same bundle/companions. The app binary is deployed on Rowan
 (`sprig-f063bee`), Nix (`sprig-f063bee` with the Nix runtime wrapper) and
 Lappy (`AppData\Local\Programs\herdr-app\herdr-app.exe`, previous binary kept as
-`herdr-app.prev.exe`); all three reported `herdr-app 0.1.21`. The Windows
+`herdr-app.prev.exe`); all three reported version `0.1.21`. The Windows
 executable was built on Rowan because Ash was unreachable, is unsigned, and
 uses Ghostty's `-Dsimd=false` cross-build workaround; Lappy verified its
 version and `rowan-terminal` window state, while full physical-input/CI

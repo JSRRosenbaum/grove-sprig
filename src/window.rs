@@ -943,9 +943,10 @@ impl AppWindow {
         crate::update_notes::started(first_install);
         if first_install {
             cx.defer_in(window, |this, window, cx| this.open_welcome(window, cx));
-        } else if !crate::update_notes::spotlights().is_empty() {
-            cx.defer_in(window, |this, window, cx| this.open_whats_new(false, window, cx));
         } else {
+            // Sprig suppresses the automatic upstream What's New window on
+            // launch; release notes remain reachable from Settings and
+            // app.whats_new.
             w.update_success = crate::update_notes::changed();
         }
         crate::telemetry::window_open();

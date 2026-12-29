@@ -639,7 +639,7 @@ No arguments.
 
 ## `app.settings`
 
-Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only).
+Open Settings. Sections are look, machines, sprig, alerts, updates, about, privacy, and keyboard (macOS only).
 
 | Argument | Required |
 |---|---|

@@ -150,7 +150,8 @@
   "colors": {
     "muted": "#929dbf",
     "dim": "#8b97ba",
-    "unknown": "#929dbf"
+    "unknown": "#929dbf",
+    "offline": "#3b4160"
   },
   "font": "JetBrainsMono Nerd Font",
   "font_size": 15,
