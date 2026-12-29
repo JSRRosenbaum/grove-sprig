@@ -2,6 +2,43 @@
 
 Canonical source: https://github.com/JSRRosenbaum/grove-sprig (`main`).
 
+## Sprig 0.1.21 rebase — 2026-12-29
+
+The app now sits on upstream Herdr **0.1.21** (`4e6c8b3`), merging the Sprig
+frontend-in-binary history (`f90e69c`) into the release tree. The app binary
+remains the front-end deliverable: Sprig mods, the `rowan-terminal` layout and
+the theme are compiled in defaults and written into the app home at launch.
+
+This rebase keeps the sidebar refinements and operational fixes: R/A/G machine
+status tones, herd-tab removal, workspace IDs hidden until hover, stable machine
+identity across id discovery, the restore/remove-machine flow, automatic
+worktree creation, writable pane references (`pane.copy_ref`), zoom controls,
+legacy keys and readable key help. It also restores the About screen's binary,
+release and SHA-256 diagnostics and adds the pane-reference and legacy command
+documentation to `defaults/AGENTS.md` and the generated command reference.
+The mod API baseline (`api/herdr.d.ts`) was synchronized with the new
+document/window declarations.
+
+Validation on this tree: `cargo check --offline --all-targets` clean; mirror
+notice cooldown tests 7/7; API baseline 2/2; command-guide test passed; rowan
+spaces navigation 42/42 (including status tones, herd removal, hidden workspace
+IDs and machine identity); combined JS mod/settings tests 64/64; legacy-key
+Python tests 10/10; docs generate/check passed and `scripts/docs.test.ts` 4/4;
+release Linux x86-64 binary `0.1.21` built on Rowan and smoke-tested in an
+isolated Xvfb window (layout, hidden IDs, zoom controls, pane reference and
+About diagnostics).
+
+The Linux release package is
+[`sprig-0.1.21-f063bee`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee):
+app `0.1.21` (SHA-256 `0b9de388ed334d3abc32377947c6951daebae998181a22221e028b2d9c2fade1`),
+current `sprig/` bundle, previously qualified companion binaries (`herdr-core`
+0.1.17, `herdr-annotate`, `plannotator-tui`) and checksum manifests. Deployed
+the app binary to Rowan (`sprig-f063bee`) and Nix (`sprig-f063bee` with the Nix
+runtime wrapper); both reported `herdr-app 0.1.21`. Windows cross-build and
+Lappy deployment were not completed in this pass because Ash and Lappy were
+unreachable; no Windows asset is published yet. GitHub Actions remains
+disabled, so this remains an unofficial, non-CI-qualified preview.
+
 ## Front-end in the binary — 2026-11-06
 
 The Sprig front-end stopped being a payload. The 19 mods that were under

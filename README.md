@@ -6,7 +6,7 @@ A native desktop app with the feel of a terminal workspace: compact project and
 worktree navigation, independent windows, familiar prefix keys, and terminals
 that keep running in **herdr-core** when you close the frontend.
 
-[Download a preview](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-preview-2026.11.03.2) ·
+[Download a preview](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee) ·
 [Setup](#get-sprig) · [Controls](#navigation-and-keys) ·
 [Customization guide](sprig/README.md) · [Development](#build-from-source)
 
@@ -16,11 +16,10 @@ that keep running in **herdr-core** when you close the frontend.
 and terminal output are illustrative—not private conversations or live agent
 results. The `build` profile connects a second private core on the demo host.*
 
-> **Development preview, not a stable upstream release.** Active implementation
-> is on [`feat/legacy-keybinding-parity`](https://github.com/JSRRosenbaum/grove-sprig/tree/feat/legacy-keybinding-parity)
-> ([PR #1](https://github.com/JSRRosenbaum/grove-sprig/pull/1)). The screenshots
-> use the `2fe333f` frontend with `b3e4da0` customizations. The downloadable
-> `2026.11.03.2` snapshot predates the latest worktree customization fixes.
+> **Development preview, not a stable upstream release.** The current
+> implementation is on [`main`](https://github.com/JSRRosenbaum/grove-sprig/tree/main),
+> rebased onto Herdr 0.1.21. The latest unsigned development package is
+> [`0.1.21-f063bee`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee).
 
 ## What makes it Sprig?
 
@@ -90,14 +89,15 @@ fresh shells; they do not magically resume the old processes.
 
 ## Get Sprig
 
-Start with the [unsigned development packages](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-preview-2026.11.03.2),
-not the official Herdr updater. The archives include the app, paired core,
-customizations, native annotation/review tools, licenses and checksum manifests.
+Start with the [unsigned development packages](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee),
+not the official Herdr updater. The Linux archive includes the new app binary,
+the customization bundle, paired companion binaries, licenses and checksum
+manifests.
 
 | Package | Requirements and limits |
 | --- | --- |
-| Windows x64 ZIP | Python 3.11+ for verification/setup. Keep the packaged ConPTY files in their relative locations. Unsigned preview, not a one-click installer. |
 | Linux x86-64 archive | glibc **2.44+**, system graphics/font libraries and Python 3.11+. Not a generic NixOS or portable older-distribution package. |
+| Windows x64 ZIP | Pending while the Windows cross-build host is offline; see the release notes for the current asset status. |
 | macOS / ARM | No downloadable build in this preview. |
 
 1. Extract to a **new, versioned directory**, preserving the working installation.
@@ -114,7 +114,7 @@ customizations, native annotation/review tools, licenses and checksum manifests.
 The packages are not release-qualified: repository Actions is disabled, and
 full Windows physical-interaction qualification remains incomplete. Exact
 provenance and exercised checks live in the
-[release notes](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-preview-2026.11.03.2)
+[release notes](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee)
 and [integration record](docs/sprig.md). Do not substitute older test results
 for qualification of a newer binary.
 
@@ -125,7 +125,7 @@ layout, mods, theme and legacy-key compiler—no second customization fork neede
 For the current development version:
 
 ```sh
-git clone --branch feat/legacy-keybinding-parity --recurse-submodules \
+git clone --branch main --recurse-submodules \
   https://github.com/JSRRosenbaum/grove-sprig.git
 cd grove-sprig
 python3 sprig/install.py --legacy-config /path/to/your/authored-config.toml
