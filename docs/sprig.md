@@ -2,6 +2,18 @@
 
 Canonical source: https://github.com/JSRRosenbaum/grove-sprig (`main`).
 
+## Stock upstream core — 2026-12-29
+
+The Sprig-only `terminal.clear`/legacy `clear_pane` feature was dropped. Its two
+Sprig core patches are removed; `clear_pane` in a legacy config is accepted but
+unmapped, while `edit_scrollback` remains as `terminal.edit_scrollback`.
+
+`sprig/upstreams.json` now pins the frontend to upstream Herdr app `0.1.21`
+(`4e6c8b3`) and the paired core to stock upstream `herdr-core 0.1.23`
+(`d214843`), with no Sprig patches. `scripts/prepare-sprig-core.py` materializes
+that stock checkout directly. The last qualified release package remains the
+0.1.17-core build until a new package is rebuilt.
+
 ## Sprig settings, sidebar and rosenbaum.cv themes — 2026-12-29
 
 The Settings window now has a **Sprig** section with sidebar text size,
@@ -706,25 +718,19 @@ terminal captures are replaced by the installer, with rollback backups.
 
 ### Reproducing the paired core
 
-The app's clear-scrollback action requires Sprig's paired core, not an unpatched
-upstream binary. Its source is retained as checksum-pinned patches in this same
-repository, including the separate Ghostty submodule delta:
+Sprig now pairs with stock upstream `herdr-core 0.1.23`; no core patches are
+applied:
 
 ```sh
 python3 scripts/prepare-sprig-core.py /new/path/sprig-core
 cargo build --locked --release --manifest-path /new/path/sprig-core/Cargo.toml -p herdr-core
 ```
 
-The preparation command refuses an existing destination, verifies patch hashes,
-fetches the exact upstream core and renderer revisions, and checks each patch
-before applying it. It does not install anything or touch a running core.
-Use the core's documented Zig/toolchain prerequisites. Build on Ash.
-
-`terminal.clear` clears authoritative primary-screen history while retaining
-the complete visible wrapped cursor line, parser/mode state, hyperlinks and
-palette overrides. Alternate-screen clearing returns false. Clear intent and
-actual pending DEC mode transitions survive slow-viewer loss/resynchronization;
-no shell input is injected to simulate the operation.
+The preparation command refuses an existing destination, fetches the pinned
+upstream core and Ghostty renderer revisions, and applies any patches listed in
+`sprig/upstreams.json` (currently none). It does not install anything or touch
+a running core. Use the core's documented Zig/toolchain prerequisites. Build on
+Ash.
 
 ### Qualification boundary
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Materialize the pinned core and Sprig patches in a new, non-production checkout."""
+"""Materialize the pinned core and any Sprig patches in a new, non-production checkout."""
 import argparse
 import hashlib
 import json
@@ -18,7 +18,7 @@ def prepare(destination):
     if destination.exists():
         raise FileExistsError(f'Refusing to modify an existing checkout: {destination}')
     metadata = json.loads((ROOT / 'sprig/upstreams.json').read_text())['core']
-    patches = metadata['sprig_patches']
+    patches = metadata.get('sprig_patches', [])
     checked = []
     for patch in patches:
         path = ROOT / patch['path']

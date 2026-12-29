@@ -68,7 +68,6 @@ pub const COMMANDS: &[Command] = &[
     cmd("pane.last", &[], "Focus the previously focused pane."),
     cmd("pane.resize_mode", &[], "Enter keyboard pane-resize mode; arrows or h/j/k/l resize, Escape or Enter exits."),
     cmd("terminal.copy_mode", &[], "Enter keyboard scrollback and selection mode."),
-    cmd("terminal.clear", &[], "Clear the focused terminal's displayed screen and scrollback."),
     cmd("terminal.edit_scrollback", &[], "Open the focused terminal's scrollback in the machine's $EDITOR."),
     cmd("app.reload", &[], "Reload the app configuration."),
     cmd("legacy.prefix_cancel", &[], "Cancel a pending legacy prefix."),

@@ -329,12 +329,6 @@ Enter keyboard scrollback and selection mode.
 
 No arguments.
 
-## `terminal.clear`
-
-Clear the focused terminal's displayed screen and scrollback.
-
-No arguments.
-
 ## `terminal.edit_scrollback`
 
 Open the focused terminal's scrollback in the machine's $EDITOR.

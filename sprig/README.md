@@ -18,7 +18,7 @@ no personal machine connections, credentials, or running-session state. Runtime
 ## Requirements
 
 - Herdr and herdr-core installed and working. Built on the mods shipped with
-  Herdr 0.1.13; the app revision is pinned in `sprig/upstreams.json`.
+  Herdr 0.1.21; the app and core revisions are pinned in `sprig/upstreams.json`.
 
 - Python 3.11 or newer for the installer and its TOML configuration reader.
 - Git, used by the Files, Changes, Spaces, and worktree panels.
@@ -145,8 +145,9 @@ destination paths to their original numbered copies. To restore previous keys,
 copy the saved `keys.json` identified in that manifest back to the app home.
 Use `--app-home` / `--agent-home` for explicit alternate installation roots.
 
-- Numbered herd tabs retain empty herds. `+` adds one. Right-click a machine heading
-  to move that profile to a herd; click a heading to fold it.
+- Herd tabs only switch. Empty herds disappear after their last machine moves;
+  right-click a machine heading to move that profile to another or a new herd.
+  Click a heading to fold it.
 - Drag a **machine heading** onto another heading to reorder whole sections within
   the current herd, including Local. An accent line marks the destination; dropping
   outside the sidebar cancels. Right-click a heading for **Move section up/down**.
@@ -155,12 +156,13 @@ Use `--app-home` / `--agent-home` for explicit alternate installation roots.
   navigation. Existing orders migrate once from Local-first/alphabetical ordering;
   newly discovered profiles append without reshuffling existing sections.
 - The sidebar follows the legacy terminal reference: centered herd tabs, centered
-  green machine separators, and dense single-line workspace rows,
-  left status marks and right-aligned IDs. The large brand/footer blocks are absent;
-  machines use the available area while Agents is collapsed, or four fifths when expanded.
-  Workspace rows never append branch metadata, including feature/worktree branches
-  and `(detached)`. Explicit workspace names, tree gutters, status marks and `w…`
-  tags are preserved.
+  green machine separators, and dense single-line workspace rows with left status
+  marks; workspace IDs appear in the hover tooltip. The large brand blocks are
+  absent; the compact footer shows Keys and text-size controls unless hidden in
+  Settings → Sprig. Machines use the available area while Agents is collapsed,
+  or four fifths when expanded. Workspace rows never append branch metadata,
+  including feature/worktree branches and `(detached)`. Explicit workspace names,
+  tree gutters, status marks and `w…` tooltips are preserved.
 - Secondary UI text is deliberately readable: the Rowan layout owns `muted`
   (`#929dbf`), `dim` (`#8b97ba`), and `unknown` (`#929dbf`) color overrides.
   Both secondary text colors exceed 4.5:1 against the selected-row background;
@@ -195,7 +197,7 @@ Use `--app-home` / `--agent-home` for explicit alternate installation roots.
   frontend list never proves deletion. Closing the displayed parent retains
   surviving group members. Cached non-repository results receive bounded
   revalidation; malformed/unknown schemas are left unchanged.
-- This persistence feature requires the paired rebuilt Sprig frontend, which
+- This persistence feature requires the rebuilt Sprig frontend, which
   exposes asynchronous `readDocument` / `writeDocument` to mods over its existing
   core connection. **Do not install these new mods alone into an older frontend.**
   No herdr-core modification or core restart is required. Updating the frontend

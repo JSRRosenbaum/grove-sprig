@@ -974,9 +974,9 @@ impl AppWindow {
         });
     }
 
-    /// After an update: unseen spotlights. Asked for: the pending range, or this version's notes.
-    fn open_whats_new(&mut self, asked: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let notes = if asked { crate::update_notes::notes(crate::update::ready().as_deref()) } else { crate::update_notes::spotlights() };
+    /// Show the pending update's range, or this version's notes.
+    fn open_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let notes = crate::update_notes::notes(crate::update::ready().as_deref());
         if notes.is_empty() {
             self.run("app.settings", json!({ "section": "updates" }), window, cx);
             return;
@@ -4060,7 +4060,7 @@ impl AppWindow {
                 return;
             }
             "app.whats_new" => {
-                self.open_whats_new(true, window, cx);
+                self.open_whats_new(window, cx);
                 return;
             }
             "app.palette" => {

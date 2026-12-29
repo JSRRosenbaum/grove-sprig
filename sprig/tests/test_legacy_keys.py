@@ -93,6 +93,11 @@ prompt_new_tab_name = false
         self.assertEqual(metadata['ui'], {'confirm_close': False, 'prompt_new_tab_name': False, 'prompt_new_workspace_name': False})
 
 
+    def test_dropped_clear_pane_is_accepted_but_not_bound(self):
+        keys = self.compile('[keys]\nclear_pane = "prefix+alt+x"\n')[0]['layout:rowan-terminal']
+        self.assertNotIn('ctrl-b alt-x', keys)
+        self.assertEqual(keys['ctrl-b e'], 'terminal.edit_scrollback')
+
     def test_invalid_and_unsupported_inputs_are_errors(self):
         for text in ('[keys]\nprefix = "hyper+b"', '[keys]\nnew_tab = "invalid-key"',
                      '[keys]\nnew_tab = "prefix+1..9"', '[keys]\nunknown = "ctrl+x"',

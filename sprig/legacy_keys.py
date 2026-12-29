@@ -31,12 +31,13 @@ ACTIONS = {
     'move_tab_previous': 'rowan-spaces.active:tab.move:left', 'move_tab_next': 'rowan-spaces.active:tab.move:right',
     'switch_tab': 'rowan-spaces.active:tab.select', 'switch_workspace': 'space.select',
     'close_tab': 'rowan-spaces.active:tab.close', 'rename_pane': 'pane.rename',
-    'edit_scrollback': 'terminal.edit_scrollback', 'clear_pane': 'terminal.clear', 'copy_mode': 'terminal.copy_mode',
+    'edit_scrollback': 'terminal.edit_scrollback', 'copy_mode': 'terminal.copy_mode',
     'cycle_pane_next': 'pane.cycle:next', 'cycle_pane_previous': 'pane.cycle:prev', 'last_pane': 'pane.last',
     'split_vertical': 'rowan-spaces.active:pane.split:right', 'split_horizontal': 'rowan-spaces.active:pane.split:down',
     'close_pane': 'rowan-spaces.active:pane.close', 'zoom': 'rowan-spaces.active:pane.zoom',
     'resize_mode': 'pane.resize_mode', 'toggle_sidebar': 'layout.toggle:sidebar',
 }
+IGNORED = {'clear_pane'}
 for _direction in ('left', 'down', 'up', 'right'):
     ACTIONS['focus_pane_' + _direction] = 'rowan-spaces.active:pane.go:' + _direction
     ACTIONS['swap_pane_' + _direction] = 'rowan-spaces.active:pane.swap:' + _direction
@@ -139,7 +140,7 @@ def discover_config(explicit=None):
 
 
 def compile_profile(defaults, config_path=None, validate_local_dependencies=True, commands_override=None):
-    if set(defaults) != {'prefix', *ACTIONS, *NAV}:
+    if set(defaults) != {'prefix', *ACTIONS, *NAV, *IGNORED}:
         raise ValueError('Invalid legacy defaults table')
     config = {}
     if config_path:
@@ -197,7 +198,7 @@ def compile_profile(defaults, config_path=None, validate_local_dependencies=True
             if (field in user) == (source == 'user'):
                 register(field, user.get(field, defaults[field]), action, nav=True)
         for field in ORDER:
-            if (field in user) != (source == 'user'):
+            if field in IGNORED or (field in user) != (source == 'user'):
                 continue
             if source == 'default' and field in INDEXED and indexed.get(INDEXED[field], ''):
                 continue
