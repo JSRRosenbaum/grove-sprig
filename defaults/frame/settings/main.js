@@ -12,6 +12,7 @@ const SECTIONS = [
   { id: "machines", title: "Machines", icon: "server" },
   { id: "alerts", title: "Alerts", icon: "bell" },
   { id: "updates", title: "Updates", icon: "refresh" },
+  { id: "about", title: "About", icon: "shield" },
   { id: "privacy", title: "Privacy", icon: "shield" },
 ];
 
@@ -30,6 +31,8 @@ export default class Settings extends View {
   init(_props, cx) {
     const asked = props()?.section;
     this.section = SECTIONS.some((s) => s.id === asked) ? asked : "look";
+    this.legacyChoice = 0;
+    this.fontChoice = 0;
     this.picking = null; // "font" | "ui_font" | "wsl" while its list is open
     this.filter = "";
     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
@@ -158,6 +161,139 @@ export default class Settings extends View {
   close() {
     closeOverlay(props().overlay);
   }
+
+  legacySectionChoices() {
+    if (this.section === "look") {
+      const layout = shared("layout");
+      const shipped = Object.keys(LOOKS);
+      const rank = n => shipped.includes(n) ? shipped.indexOf(n) : shipped.length;
+      const names = [...layouts()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+      const choices = names.map(name => ({ id: `st-l-${name}`, apply: () => run("layout.switch", {name}) }));
+      choices.push(...APPEARANCES.map(([value, label]) => ({
+        id: `st-ap-${label}`, apply: cx => this.change(p => { if (value === null) delete p.appearance; else p.appearance = value; }, cx),
+      })));
+      choices.push(...themes().filter(x => x.name === layout || !layouts().includes(x.name))
+        .sort((a, b) => Number(Boolean(a.light)) - Number(Boolean(b.light)))
+        .map(x => ({ id: `st-t-${x.name}`, apply: () => run("app.theme", { name: x.name }) })));
+      for (const [id, command] of [["st-zoom-minus", "app.zoom_out"], ["st-zoom-plus", "app.zoom_in"], ["st-zoom-reset", "app.zoom_reset"]])
+        choices.push({id, apply: () => run(command)});
+      for (const which of ["font", "ui_font"]) {
+        choices.push({id: `st-f-${which}`, apply: () => {
+          this.picking = which; this.filter = ""; this.fontChoice = 0;
+          this.fontInput.set_value(""); this.fontInput.focus();
+        }});
+        if (which === "font") for (const [suffix, delta] of [["minus", -1], ["plus", 1]])
+          choices.push({id: `st-font_size-${suffix}`, apply: cx => this.change(p => {
+            p.font_size = Math.max(8, Math.min(32, (p.font_size ?? settings().font_size) + delta));
+          }, cx)});
+      }
+      return choices;
+    }
+    if (this.section === "keyboard") return ["auto", "on", "off", "left", "right"].map(value => ({
+      id: `st-option-${value}`, apply: cx => this.change(p => { p.option_as_alt = value; }, cx),
+    }));
+    if (this.section === "alerts") return [
+      { id: "st-sounds", apply: cx => this.change(p => { p.sounds = { ...(p.sounds ?? {}), enabled: p.sounds?.enabled === false }; }, cx) },
+      { id: "st-play-blocked", apply: () => playSound("blocked") },
+      { id: "st-play-done", apply: () => playSound("done") },
+    ];
+    if (this.section === "privacy") return [
+      { id: "st-telemetry", apply: cx => this.change(p => { if (p.telemetry === false) delete p.telemetry; else p.telemetry = false; }, cx) },
+      { id: "st-telemetry-show", apply: () => { this.showData = !this.showData; } },
+    ];
+    if (this.section === "machines") {
+      const choices = [];
+      const version = updates().core.version;
+      for (const machine of this.machineList ?? []) {
+        if (this.machineBusy[machine.name]) continue;
+        if (this.olderCore(machine.version, version)) choices.push({
+          id: `st-m-update-${machine.name}`, apply: cx => this.machineAction(machine.name, "update", cx),
+        });
+        for (const action of ["rename", "rm"]) choices.push({
+          id: `st-m-${action}-${machine.name}`, apply: () => {
+            this.machineEdit = {machine: machine.name, action, name: machine.name};
+            if (action === "rename") {
+              this.renameInput.set_value(machine.name);
+              this.renameInput.set_selected_range({start: 0, end: encodeURIComponent(machine.name).replace(/%[0-9A-F]{2}/g, "_").length});
+              this.renameFocused = true;
+              this.renameInput.focus();
+            }
+          },
+        });
+      }
+      choices.push({id: "st-m-add", apply: () => run("mod.open", {name: "machine-add"})});
+      return choices;
+    }
+    if (this.section === "updates") {
+      const u = updates(), c = u.core;
+      const choices = [{id: "st-whats-new", apply: () => { closeOverlay(props()?.overlay); run("app.whats_new"); }}];
+      const checking = u.checking && this.asked || this.asked && Date.now() - this.asked < 3000 && u.checked && !u.checking;
+      const check = id => ({id, apply: () => { this.asked = Date.now(); run("app.check_updates"); }});
+      if (u.app.updates) {
+        if (u.app.ready) choices.push({id: "st-app-update", apply: () => run("app.update")});
+        else if (u.checks && !checking) choices.push(check("st-check-app"));
+      }
+      if (!c.managed && !c.updating) {
+        if (c.error) choices.push({id: "st-core-retry", apply: () => run("app.update_core")});
+        else if (c.ready) choices.push({id: "st-core-update", apply: () => run("app.update_core")});
+        else if (u.checks && !checking) choices.push(check("st-check-core"));
+      }
+      return choices;
+    }
+    return [];
+  }
+  legacyChoices() {
+    return [...this.legacySectionChoices(), {id: "st-feedback", apply: () => {
+      closeOverlay(props()?.overlay); run("app.feedback");
+    }}];
+  }
+
+
+  legacyKey(e, cx) {
+    if (window()?.layout_name !== "rowan-terminal") return false;
+    const m = e.modifiers ?? {};
+    if (m.control || m.alt || m.platform) return false;
+    const k = e.key;
+    if (this.machineEdit) {
+      if (this.machineEdit.action === "rm" && !m.shift && (k === "enter" || k === "space" || k === " ")) {
+        this.machineAction(this.machineEdit.machine, "rm", cx);
+        cx.stop_propagation(); cx.notify(); return true;
+      }
+      return false;
+    }
+    if (this.picking) {
+      if (this.picking !== "font" && this.picking !== "ui_font") return false;
+      const q = this.filter.toLowerCase();
+      const choices = [...(!q ? [null] : []), ...fonts().filter(f => f.toLowerCase().includes(q)).slice(0, 200)];
+      if (!m.shift && (k === "up" || k === "down")) {
+        this.fontChoice = Math.max(0, Math.min(choices.length - 1, (this.fontChoice ?? 0) + (k === "up" ? -1 : 1)));
+      } else if (!m.shift && k === "enter" && choices.length) {
+        const which = this.picking, name = choices[Math.min(this.fontChoice ?? 0, choices.length - 1)];
+        this.change(p => { if (name === null) delete p[which]; else p[which] = name; }, cx);
+        this.picking = null; this.handle.focus();
+      } else return false;
+      cx.stop_propagation(); cx.notify(); return true;
+    }
+    let delta = 0;
+    if (k === "tab") delta = m.shift ? -1 : 1;
+    else if (!m.shift && (k === "right" || k === "l")) delta = 1;
+    else if (!m.shift && (k === "left" || k === "h")) delta = -1;
+    if (delta) {
+      const index = SECTIONS.findIndex(s => s.id === this.section);
+      this.section = SECTIONS[(index + delta + SECTIONS.length) % SECTIONS.length].id;
+      this.legacyChoice = 0;
+      if (this.section === "machines") cx.spawn(async cx => { await this.loadMachines(); cx.notify(); });
+    } else if (!m.shift && (k === "up" || k === "k" || k === "down" || k === "j")) {
+      const count = this.legacyChoices().length;
+      this.legacyChoice = Math.max(0, Math.min(count - 1, this.legacyChoice + (k === "up" || k === "k" ? -1 : 1)));
+    } else if (!m.shift && (k === "enter" || k === "space" || k === " ")) {
+      this.legacyChoices()[this.legacyChoice]?.apply(cx);
+    } else return false;
+    cx.stop_propagation();
+    cx.notify();
+    return true;
+  }
+
 
   // Pieces ---------------------------------------------------------------
 
@@ -1068,6 +1204,36 @@ export default class Settings extends View {
   }
 
 
+  about(t) {
+    const u = updates();
+    const w = window();
+    const rows = [
+      ["App version", u.app.version],
+      ["Release", u.app.release],
+      ["Binary", u.app.exe],
+      ["Build sha256", u.app.sha256],
+      ["Core version", u.core.version],
+      ["App home", appHome()],
+      ["Machine", w?.selected_machine ?? "This machine"],
+      ["Window", w ? `${w.platform}; layout ${w.layout_name}` : null],
+    ].filter(([, value]) => value != null && value !== "");
+    const block = rows.map(([label, value]) => `${label}: ${value}`).join("\n");
+    const copy = (id, text) => div().id(id).px(12).py(5).rounded(7).cursor_pointer()
+      .text_size(12.5).bg(this.copied === id ? t.ansi2 + "22" : t.raised)
+      .text_color(this.copied === id ? t.ansi2 : t.foreground).border_1().border_color(t.border)
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { cx.write_to_clipboard(text); this.copied = id; cx.notify(); })
+      .child(this.copied === id ? "Copied" : "Copy");
+    return v_flex().w_full().gap(8)
+      .child(this.heading(t, "About"))
+      .child(div().pb(4).child(copy("st-about-all", block)))
+      .children(rows.map(([label, value], i) =>
+        h_flex().id(`st-about-row-${i}`).items_center().gap(12).py(5)
+          .child(div().w(132).flex_none().text_size(13).text_color(t.muted).child(label))
+          .child(div().flex_1().min_w(0).text_size(13).text_color(t.foreground).child(value))
+          .child(copy(`st-about-${i}`, `${label}: ${value}`))));
+  }
+
   // Privacy --------------------------------------------------------------
 
   // A report as it goes out, one line per line of JSON.
@@ -1184,6 +1350,7 @@ export default class Settings extends View {
       .min_h(0)
       .items_start()
       .on_key_down((e, cx) => {
+        if (this.legacyKey(e, cx)) return;
         const k = e.key;
         if (this.machineEdit) {
           if (k === "escape") this.machineEdit = null;
@@ -1241,6 +1408,8 @@ export default class Settings extends View {
                         ? this.machines(t)
                       : this.section === "alerts"
                         ? this.alerts(t)
+                        : this.section === "about"
+                          ? this.about(t)
                         : this.section === "privacy"
                           ? this.privacy(t)
                           : this.updates(t),

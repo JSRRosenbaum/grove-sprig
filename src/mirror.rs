@@ -65,7 +65,13 @@ struct Seen {
 }
 
 pub fn qualify(id: &str, machine: Option<&str>) -> String {
-    machine.map_or_else(|| id.to_owned(), |m| format!("{m}/{id}"))
+    match machine {
+        // A mirrored model stores its ids already prefixed, so qualifying a
+        // reference taken from one must not prefix it twice.
+        Some(m) if id.starts_with(&format!("{m}/")) => id.to_owned(),
+        Some(m) => format!("{m}/{id}"),
+        None => id.to_owned(),
+    }
 }
 
 pub fn local<'a>(id: &'a str, machine: Option<&str>) -> &'a str {
@@ -93,6 +99,10 @@ fn map_node(node: &mut Node, map: &impl Fn(&str) -> String) {
 }
 
 impl Document {
+    pub fn space_ids(&self) -> impl Iterator<Item = &str> {
+        self.spaces.iter().map(|space| space.id.as_str())
+    }
+
     pub fn capture(model: &Model, machine: Option<&str>) -> Self {
         let map = |s: &str| local(s, machine).to_owned();
         Self {
@@ -370,5 +380,13 @@ mod tests {
     #[test]
     fn fresh_ids_are_not_a_per_screen_counter() {
         assert_ne!(Model::default().fresh_id("p"), Model::default().fresh_id("p"));
+    }
+
+    #[test]
+    fn a_reference_qualifies_an_id_exactly_once() {
+        assert_eq!(qualify("sp1", Some("nix")), "nix/sp1");
+        assert_eq!(qualify("nix/sp1", Some("nix")), "nix/sp1");
+        assert_eq!(qualify("ash/sp1", Some("nix")), "nix/ash/sp1");
+        assert_eq!(qualify("sp1", None), "sp1");
     }
 }

@@ -801,7 +801,9 @@ The main ones:
   such tabs go last in their space, in the order made. `focus` is a boolean.
 - Panes: `pane.split {direction: "right" | "down", pane?, argv? | mod?, props?}` (a new
   terminal, or a mod pane), `pane.close {pane?}`,
-  `pane.zoom {pane?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
+  `pane.zoom {pane?}`, `pane.copy_ref {pane?}` (copies a machine/agent/tab/pane
+  reference for a bug report, with exact ids on the second line), `pane.focus {pane | terminal}`, `pane.go {direction}`,
+  `pane.cycle {direction: "next" | "prev"}`, `pane.last`, `pane.resize_mode` (keyboard resize mode),
   `pane.swap {pane?, direction | target}`, `pane.rename {pane?, name}` ("": unnamed
   again; `panes()[i].name`, kept with its tab), `pane.resize {direction, pane?, px?}` (moves
   the nearest border along that axis by px, default 40, as a drag would; a keyboard
@@ -836,7 +838,7 @@ The main ones:
   `terminal.show {terminal?, pane?}`, `terminal.search` (screen and scrollback;
   find bar state stays with that terminal), `terminal.select_all {terminal?}` (selects the whole
   screen and scrollback for copying; only the alternate screen in vim and similar apps;
-  Cmd+A on macOS, no default on Linux/Windows), `terminal.copy`, `terminal.paste` (copied
+  Cmd+A on macOS, no default on Linux/Windows), `terminal.copy`, `terminal.copy_mode` (keyboard scrollback selection), `terminal.edit_scrollback` (opens the focused terminal's scrollback in the machine's `$EDITOR`), `terminal.paste` (copied
   files, such as Finder's or a clipboard manager's image, as if dropped; an image
   alone as `terminal.paste_image` pastes it), `terminal.paste_image` (Ctrl+V: an
   image, into a terminal on another machine: copied there, its path pasted; on
@@ -894,11 +896,13 @@ The main ones:
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
   `app.update` (restart into a downloaded update),
   `app.restart` (save layout documents and restart without requiring an update;
-  terminals keep running).
+  terminals keep running), `app.reload` (reload app configuration).
   Add machine lists all named ssh-config hosts in a scrollable list. Machines
   that need a password, a new host key or herdr-core installed show what to run
   in your own terminal; the picker updates once it is added. Other machines are
   added quietly. Update remote cores older than 0.1.13 from Settings → Machines so children started there end with their parent by default.
+  `machine.select {machine}` selects a ready machine, including one with no spaces (empty string selects this computer).
+  Legacy key integration commands: `legacy.prefix_cancel` cancels a pending legacy prefix, `legacy.prefix_repeat` sends a repeated legacy prefix to the terminal, `legacy.key {keys, space?}` runs an effective legacy key sequence, and `legacy.plugin {action, command?, type?}` runs a configured legacy plugin action in the focused pane's context.
   If a Linux server reports that programs stop at logout, its
   added card warns that agents stop when you disconnect and offers the administrator's
   `sudo loginctl enable-linger -- <user>` command with Copy. A warning mark in

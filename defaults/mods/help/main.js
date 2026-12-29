@@ -5,67 +5,68 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { keys, props, closeOverlay, theme, window } from "herdr";
 
-const GROUPS = [
-  ["spaces", /^space\./],
-  ["tabs", /^tab\./],
-  ["panes", /^pane\./],
-  ["agents", /^agent\./],
-  ["terminal", /^terminal\.|^send:/],
-  ["window", /./],
-];
+const GROUPS = ["herds", "workspaces", "tabs", "panes", "agents", "terminal", "window", "mods"];
 
-function formatShortcut(keys, mac) {
-  const labels = mac
-    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
-  const modifier = new Map([
-    ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
-    ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
-    ["secondary", mac ? "platform" : "control"],
-  ]);
-  const keyLabels = new Map([...Object.entries(labels), ["escape", "Esc"], ["pageup", "Page Up"], ["pagedown", "Page Down"]]);
-  const lowerAscii = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
-
-  return (keys ?? "").split(/\p{White_Space}+/u).filter(Boolean).map(stroke => {
-    const parts = stroke.split("-");
-    const held = new Set();
-    let key;
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      const lower = lowerAscii(part);
-      const mod = modifier.get(lower);
-      if (mod) {
-        held.add(mod);
-      } else if (i === parts.length - 1) {
-        if (/^[A-Z]$/.test(part)) held.add("shift");
-        key = lower;
-      } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
-        key = "-";
-        break;
-      } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
-        key = part;
-        i++;
-      } else {
-        return stroke;
-      }
-    }
-    // A modifier-only stroke presses the first held key in GPUI's priority order.
-    if (key === undefined) {
-      key = ["shift", "control", "alt", "platform", "function"].find(mod => held.has(mod));
-      if (key === undefined) return stroke;
-      held.delete(key);
-    }
-    const first = [...key][0] ?? "";
-    const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
-    return [...Object.keys(labels).filter(mod => held.has(mod)).map(mod => labels[mod]), label].join(mac ? "" : " ");
-  }).join(", ");
+export function shortcut(value) {
+  const names = {ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Cmd", space: "Space",
+    escape: "Esc", left: "←", right: "→", up: "↑", down: "↓",
+    pageup: "Page Up", pagedown: "Page Down"};
+  return value.split(" ").map(stroke => stroke.split("-").map(part =>
+    names[part] || (part.length === 1 ? part.toUpperCase() : part)).join("+")).join(" then ");
 }
 
-function label(action) {
-  if (action.startsWith("send:")) return "type " + JSON.stringify(action.slice(5));
-  const [name, arg] = action.split(":");
-  const words = name.replace(/[._]/g, " ");
-  return arg ? `${words} ${arg}` : words;
+export function describe(action) {
+  const unwrapped = action.startsWith("rowan-spaces.active:") ? action.slice(20) : action;
+  const labels = {
+    "rowan-spaces.herd-prev": ["herds", "Previous herd"],
+    "rowan-spaces.herd-next": ["herds", "Next herd"],
+    "rowan-spaces.herd-add": ["herds", "New herd"],
+    "rowan-spaces.workspace-prev": ["workspaces", "Previous workspace"],
+    "rowan-spaces.workspace-next": ["workspaces", "Next workspace"],
+    "rowan-agents.agent-prev": ["agents", "Previous agent"],
+    "rowan-agents.agent-next": ["agents", "Next agent"],
+    "app.help": ["window", "Show keybinds"],
+    "app.settings": ["window", "Open settings"],
+    "window.close": ["window", "Detach this window"],
+    "mod.open:rowan-picker": ["workspaces", "Choose workspace"],
+    "rowan-spaces.prefix-cancel": ["window", "Cancel prefix"],
+  };
+  if (labels[unwrapped]) return labels[unwrapped];
+  const [name, ...args] = unwrapped.split(":");
+  const arg = args.join(" ");
+  if (name === "rowan-spaces.workspace-select") return ["workspaces", `Select workspace ${arg}`];
+  if (name === "rowan-spaces.herd-select") return ["herds", `Select herd ${arg}`];
+  if (name === "tab.move") return ["tabs", `Move tab ${arg}`];
+  if (name === "tab.select") return ["tabs", `Select tab ${arg}`];
+  if (name.startsWith("pane.")) {
+    const verbs = {go: "Focus pane", swap: "Swap pane", split: "Split pane", close: "Close pane", zoom: "Zoom pane"};
+    return ["panes", `${verbs[name.slice(5)] || name.replace(".", " ")}${arg ? ` ${arg}` : ""}`];
+  }
+  if (name.startsWith("tab.") || name.startsWith("space.")) {
+    const subject = name.startsWith("tab.") ? "tab" : "workspace";
+    const verbs = {new: "New", close: "Close", rename: "Rename", prev: "Previous", next: "Next"};
+    const verb = name.split(".")[1];
+    return [subject === "tab" ? "tabs" : "workspaces", `${verbs[verb] || verb} ${subject}${arg ? ` ${arg}` : ""}`];
+  }
+  if (name.startsWith("agent.")) return ["agents", `${name.slice(6)} agent${arg ? ` ${arg}` : ""}`];
+  if (unwrapped.startsWith("send:")) return ["terminal", "Type " + JSON.stringify(unwrapped.slice(5))];
+  if (name.startsWith("terminal.")) return ["terminal", `${name.slice(9).replace(/[._]/g, " ")}${arg ? ` ${arg}` : ""}`];
+  return [name.startsWith("rowan-") ? "mods" : "window", `${name.replace(/[._]/g, " ")}${arg ? ` ${arg}` : ""}`];
+}
+
+// Terminal is the deepest normal workflow context; mod bindings apply only
+// inside their own mod and are listed separately, not as terminal bindings.
+export function effectiveBindings(bindings, layoutName) {
+  const priority = section => section === "terminal" ? 2 : section.startsWith("layout:") ? 1 : 0;
+  const normal = bindings.filter(k => k.section === "global" || k.section === "terminal" ||
+    (layoutName && k.section === `layout:${layoutName}`));
+  const winners = new Map();
+  for (const k of normal) {
+    const previous = winners.get(k.keys);
+    if (!previous || priority(k.section) > priority(previous.section)) winners.set(k.keys, k);
+  }
+  return [...winners.values(), ...bindings.filter(k => k.section.startsWith("mod:"))]
+    .filter(k => k.action !== "terminal");
 }
 
 export default class Help extends View {
@@ -81,14 +82,14 @@ export default class Help extends View {
   render(cx) {
     const t = theme();
     const f = this.filter.toLowerCase();
-    const mac = window()?.platform === "macos";
-    const all = keys().map((k) => ({ ...k, shortcut: formatShortcut(k.keys, mac) }))
-      .filter((k) => !f || k.keys.toLowerCase().includes(f) || k.shortcut.toLowerCase().includes(f) || label(k.action).includes(f));
-    const seen = new Set();
-    const groups = GROUPS.map(([name, re]) => {
-      const rows = all.filter((k) => !seen.has(k) && re.test(k.action) && (seen.add(k) || true));
-      return [name, rows];
-    }).filter(([, rows]) => rows.length > 0);
+    const layoutName = window()?.layout_name;
+    const all = effectiveBindings(keys(), layoutName).map(k => ({
+      ...k, group: describe(k.action)[0],
+      label: k.action === "rowan-spaces.prefix-cancel" && !k.keys.includes(" ") ? "Prefix" : describe(k.action)[1],
+      shortcut: shortcut(k.keys),
+    })).filter(k => !f || `${k.keys} ${k.shortcut} ${k.label} ${k.action} ${k.section}`.toLowerCase().includes(f));
+    const groups = GROUPS.map(name => [name, all.filter(k => k.group === name)])
+      .filter(([, rows]) => rows.length > 0);
     return v_flex()
       .id("help")
       .track_focus(this.handle)
@@ -107,8 +108,9 @@ export default class Help extends View {
           .items_center()
           .justify_between()
           .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Keybinds"))
-          .child(div().id("help-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Esc")),
+          .child(div().text_size(11).text_color(t.dim).child("Esc")),
       )
+      .when(!layoutName, e => e.child(div().text_color(t.dim).child("Layout unavailable; layout-specific shortcuts are not shown.")))
       .child(Input.new(this.input).h(36).flex_none().px(10).rounded(9).border_1().border_color(t.accent).bg(t.background).text_size(12.8).text_color(t.foreground))
       .child(
         v_flex()
@@ -129,8 +131,8 @@ export default class Help extends View {
                       .px(8)
                       .rounded(7)
                       .items_center()
-                      .child(div().w(190).text_color(t.accent).child(k.shortcut + (k.section !== "global" ? `  (${k.section})` : "")))
-                      .child(div().text_color(t.foreground).child(label(k.action))),
+                      .child(div().w(220).flex_none().text_color(t.accent).child(k.shortcut))
+                      .child(div().text_color(t.foreground).child(k.label + (k.section.startsWith("mod:") ? ` (in ${k.section.slice(4)} mod)` : k.section === "terminal" ? " (terminal)" : ""))),
                   ),
                 ),
             ),

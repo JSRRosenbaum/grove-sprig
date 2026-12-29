@@ -7,6 +7,7 @@
 use crate::hc::Core;
 mod corners;
 mod floats;
+mod legacy_plugins;
 mod movable;
 mod pane_drag;
 mod pane_size;
@@ -75,6 +76,10 @@ fn c(name: &str) -> Hsla {
 
 fn file(name: &str) -> PathBuf {
     mods::app_dir().join(name)
+}
+
+fn state_file(name: &str) -> PathBuf {
+    crate::instances::state_dir().join(name)
 }
 
 fn is_dark(a: gpui::WindowAppearance) -> bool {
@@ -152,13 +157,18 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
     Some(if tail.is_empty() { format!("Exit code {code}") } else { format!("Exit code {code}\n{tail}") })
 }
 
-/// The shipped layouts (defaults/layouts): `main` is Herdr's window (spaces
-/// sidebar, tab bar).
+/// The shipped layouts (defaults/layouts): `rowan-terminal` is Herdr's window
+/// (herd sidebar, agents, tabs, files, changes); `main` is the plain spaces
+/// sidebar with a tab bar.
 const LAYOUTS: &[(&str, &str)] = &[
+    ("rowan-terminal", include_str!("../defaults/layouts/rowan-terminal.json")),
     ("main", include_str!("../defaults/layouts/main.json")),
     ("terminals", include_str!("../defaults/layouts/terminals.json")),
     ("win98", include_str!("../defaults/layouts/win98.json")),
 ];
+
+/// The layout a window opens on when nothing has chosen one.
+pub(crate) const DEFAULT_LAYOUT: &str = "rowan-terminal";
 
 /// Pictures shipped layouts name as their `preview`, written beside them.
 const LAYOUT_PREVIEWS: &[(&str, &str)] = &[("win98.svg", include_str!("../defaults/layouts/win98.svg"))];
@@ -200,7 +210,7 @@ pub(crate) fn layout_names() -> Vec<String> {
         .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_owned))
         .filter(|n| missing_mods(n).is_empty())
         .collect();
-    names.sort_by_key(|n| (n != "main", n.clone()));
+    names.sort_by_key(|n| (n != DEFAULT_LAYOUT, n.clone()));
     names
 }
 
@@ -420,6 +430,8 @@ struct Overlay {
     /// The app's own screen (a `frame-` mod: What's new, the welcome): only
     /// its own close ends it, never a layout switch.
     frame: bool,
+    /// A terminal created only for this modal overlay; closing the overlay ends it.
+    transient_terminal: Option<String>,
 }
 
 enum DividerResize {
@@ -451,6 +463,8 @@ pub struct AppWindow {
     chrome: Node,
     /// Which layout `chrome` is (`layouts/<name>.json`).
     layout_name: String,
+    /// Explicit machine selection, including an empty machine (`""` is local).
+    selected_machine: Option<String>,
     /// The agent an `{ "agent": "focused" }` block shows (by address); any core
     /// terminal, so sub-agents outside workspaces work too.
     agent: Option<String>,
@@ -583,6 +597,7 @@ impl AppWindow {
     }
 
     fn with_file_events(core: Arc<Core>, requests: async_channel::Receiver<Request>, file_events: Option<crate::files::FileEvents>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        mods::publish_document_core(core.clone());
         let runtime = ShellRuntime::new(cx).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
         if let (Some(runtime), Some(events)) = (&runtime, &file_events) {
             runtime.set_source_revision_provider(events.revision_provider());
@@ -596,8 +611,9 @@ impl AppWindow {
             load_recovery: None,
             failed_loads: HashSet::new(),
             mod_stamps: RefCell::new(HashMap::new()),
-            chrome: default_layout("main"),
-            layout_name: "main".into(),
+            chrome: default_layout(DEFAULT_LAYOUT),
+            layout_name: DEFAULT_LAYOUT.into(),
+            selected_machine: None,
             agent: None,
             agent_focused: None,
             swapped: HashMap::new(),
@@ -628,7 +644,7 @@ impl AppWindow {
             hidden_fit: Default::default(),
             drag: None,
             written_layout: String::new(),
-            file_chrome: default_layout("main"),
+            file_chrome: default_layout(DEFAULT_LAYOUT),
             option_projection: None,
             option_projection_dirty: false,
             written_state: String::new(),
@@ -1002,6 +1018,7 @@ impl AppWindow {
         }
         Self::note_core(&core);
         self.core = core.clone();
+        mods::publish_document_core(core.clone());
         self.publish(cx);
         for t in self.terms.values() {
             t.view.update(cx, |v, cx| v.reattach(core.clone(), cx));
@@ -1167,7 +1184,7 @@ impl AppWindow {
         let name = mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned)).filter(|n| layout_path(n).exists());
         // A layout whose mods are gone starts on Herdr's instead of a wall of errors.
         let gone = name.as_deref().map(missing_mods).unwrap_or_default();
-        self.load_layout(if gone.is_empty() { name.as_deref().unwrap_or("main") } else { "main" });
+        self.load_layout(if gone.is_empty() { name.as_deref().unwrap_or(DEFAULT_LAYOUT) } else { "main" });
         // Prepare the look without mounting mods. The first sync uses these
         // options and the saved clicks on the selected layout.
         self.read_config(cx);
@@ -1660,6 +1677,10 @@ impl AppWindow {
     }
 
     /// Makes `addr` the shown agent; a pane showing it also becomes the focused pane.
+    fn legacy_machine(&self) -> Option<&str> {
+        self.selected_machine.as_deref().or_else(|| self.model.active_space().and_then(|space| space.machine.as_deref()))
+    }
+
     fn focus_agent(&mut self, addr: &str) {
         if let Some(p) = self.model.pane_of(addr) {
             self.model.focus_pane(&p);
@@ -2313,6 +2334,32 @@ impl AppWindow {
         self.open_overlay(mods::new_overlay_id(), spec, window, cx);
     }
 
+    /// A reference worth pasting into a bug report: a human line, then the exact ids.
+    fn pane_ref(&self, pane: &str) -> String {
+        let space = self.model.space_of(pane);
+        let on = space.and_then(|s| s.machine.as_deref()).filter(|m| !m.is_empty());
+        let tab = self.model.tab_of(pane);
+        let panes = tab.map(|c| c.root.panes()).unwrap_or_default();
+        let index = panes.iter().position(|p| p.id == pane).map(|i| i + 1);
+        let title = panes.iter().find(|p| p.id == pane).and_then(|p| p.title.clone()).filter(|t| !t.is_empty());
+        let agent = self.model.address_of(pane).map(|a| crate::mirror::qualify(&a, on));
+        let mut human = format!("machine {}", on.unwrap_or("local"));
+        if let Some(agent) = agent { human.push_str(&format!(" agent {agent}")); }
+        if let (Some(space), Some(tab)) = (space, tab) {
+            human.push_str(&format!(" tab \"{}\"", Model::tab_name(space, tab)));
+        }
+        human.push_str(&format!(" pane \"{}\"", title.unwrap_or_else(|| format!("#{}", index.unwrap_or(0)))));
+        if let Some(i) = index { human.push_str(&format!(" #{i}")); }
+        let ids = format!(
+            "machine={} space={} tab={} pane={}",
+            on.unwrap_or("local"),
+            space.map(|s| crate::mirror::qualify(&s.id, on)).unwrap_or_default(),
+            tab.map(|c| crate::mirror::qualify(&c.id, on)).unwrap_or_default(),
+            crate::mirror::qualify(pane, on),
+        );
+        format!("{human}\n{ids}")
+    }
+
     /// Finish the accepted edit and any newer projection before the window goes.
     pub fn drain_documents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.draining { return; }
@@ -2386,7 +2433,9 @@ impl AppWindow {
                         Outcome::Unavailable(e) | Outcome::Undecodable(e) | Outcome::Blocked(e) => e,
                         _ => unreachable!(),
                     };
-                    let notify = slot.connected && blocked && slot.notified_error.as_ref() != Some(&error);
+                    let notify = slot.connected && blocked
+                        && slot.notified_error.as_ref() != Some(&error)
+                        && slot.notice_due(crate::mirror_sync::NOTICE_COOLDOWN);
                     slot.available = false;
                     slot.blocked = blocked;
                     if slot.connected || slot.error.is_none() { slot.error = Some(error.clone()); }
@@ -2401,7 +2450,9 @@ impl AppWindow {
             slot.version = version;
             slot.available = slot.connected;
             slot.blocked = false;
-            if slot.connected { slot.error = None; slot.notified_error = None; }
+            // A clean read clears the warning; one that was resolved by showing the
+            // other screen's layout keeps it, so the notice stays capped.
+            if slot.connected { slot.error = None; slot.notified_error = None; if !conflict { slot.notice_cleared(); } }
             slot.document = Some(document.clone());
             if replace {
                 let on = (!machine.is_empty()).then_some(machine.as_str());
@@ -2409,7 +2460,7 @@ impl AppWindow {
                 if first && let Some(view) = &self.initial_view { view.apply_machine(&mut self.model, on); }
                 changed = true;
             }
-            if conflict {
+            if conflict && slot.notice_due(crate::mirror_sync::NOTICE_COOLDOWN) {
                 self.layout_notice("Layout changed elsewhere", "The other screen's layout is shown.", window, cx);
             }
         }
@@ -3394,7 +3445,42 @@ impl AppWindow {
     fn dispatch(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
         match name {
+            "legacy.plugin" => self.run_legacy_plugin(a, window, cx),
+            "legacy.prefix_cancel" => { window.clear_pending_keystrokes(cx); }
+            "legacy.prefix_repeat" => { return self.fail("repeat requires a pending prefix"); }
+            "legacy.key" => {
+                if self.layout_name != "rowan-terminal" { return self.fail("legacy layout is not active"); }
+                let key = Self::arg(a, "keys").unwrap_or_default();
+                let Some((_, _, action)) = crate::keys::listing_for(self.legacy_machine(), true).into_iter()
+                    .find(|(section, keys, _)| section == "layout:rowan-terminal" && keys == key)
+                else { return self.fail("no such legacy key"); };
+                let space = Self::arg(a, "space");
+                if let Some(id) = space {
+                    let Some(target) = self.model.space(id) else { return self.fail("no such space"); };
+                    if target.machine != self.model.active_space().and_then(|s| s.machine.clone()) {
+                        return self.fail("space belongs to another machine");
+                    }
+                }
+                if let Some(id) = space && matches!(action.as_str(), "space.rename" | "space.close") {
+                    self.reply = Some(self.run_as(&action, json!({"id":id}), person, window, cx));
+                } else if let Some(id) = space && matches!(action.as_str(), "rowan-spaces.worktree-new" | "rowan-spaces.worktree-open" | "rowan-spaces.worktree-remove") {
+                    let encoded: String = id.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+                    if !mods::send_command("rowan-spaces", &format!("{}:{encoded}", action.trim_start_matches("rowan-spaces."))) {
+                        return self.fail("rowan-spaces is not loaded");
+                    }
+                } else {
+                    self.reply = Some(self.run_as(&action, Value::Null, person, window, cx));
+                }
+            }
             // ---- spaces
+            "machine.select" => {
+                let Some(machine) = Self::arg(a, "machine") else { return self.fail("machine.select needs machine (empty for local)"); };
+                if let Err(error) = self.require_document((!machine.is_empty()).then_some(machine)) { return self.fail(error); }
+                self.selected_machine = Some(machine.to_owned());
+                self.model.active = self.model.spaces.iter().find(|space| space.machine.as_deref().unwrap_or("") == machine).map(|space| space.id.clone());
+                self.focused_block = None;
+                self.agent = None;
+            }
             "space.new" => {
                 let Some(focus) = Self::focus(a) else { return self.fail("space.new focus is true or false") };
                 let name = Self::arg(a, "name").unwrap_or_default();
@@ -3553,6 +3639,29 @@ impl AppWindow {
                 if let Some(pane) = Self::owned(a, "pane").or_else(|| self.model.focused_pane()) {
                     self.model.toggle_zoom(&pane);
                 }
+            }
+            "pane.copy_ref" => {
+                let Some(pane) = Self::owned(a, "pane").or_else(|| self.model.focused_pane()) else {
+                    return self.fail("no focused pane to reference");
+                };
+                let text = self.pane_ref(&pane);
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                let human = text.lines().next().unwrap_or_default().to_owned();
+                // A run from the shell has no Wayland press serial, so the compositor may
+                // refuse clipboard ownership: the answer carries the reference as well.
+                self.reply = Some(json!({"reference": text}));
+                self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":"Copied pane reference", "body":human, "level":"info", "timeout":2000}}), window, cx);
+            }
+            "pane.cycle" | "pane.last" => {
+                let Some(tab) = self.model.active_tab() else { return self.fail("no active tab") };
+                let pane = if name == "pane.last" { tab.last_pane() } else {
+                    match Self::arg(a, "direction") {
+                        Some("next") => tab.cycle_pane(true),
+                        Some("prev") => tab.cycle_pane(false),
+                        _ => return self.fail("pane.cycle direction is next or prev"),
+                    }
+                };
+                if let Some(pane) = pane { return self.dispatch("pane.focus", &json!({"pane":pane}), person, window, cx); }
             }
             "pane.focus" => {
                 if Self::arg(a, "pane").is_none()
@@ -4005,6 +4114,12 @@ impl AppWindow {
                 }
                 crate::update::update_core();
             }
+            "app.reload" => {
+                self.watched.keys = None;
+                self.watched.settings = None;
+                self.watched.programs = None;
+                self.reload_config(window, cx);
+            }
             "app.help" => {
                 if self.overlays.iter().any(|o| o.id == "help") {
                     self.close_overlay("help", window, cx);
@@ -4341,6 +4456,7 @@ impl AppWindow {
             place,
             key: key.clone(),
             frame: spec.get("mod").and_then(Value::as_str).is_some_and(|m| m.starts_with("frame-")),
+            transient_terminal: None,
         });
         if let Some(k) = &key {
             if spec.get("keep").and_then(Value::as_bool) == Some(true) {
@@ -4381,6 +4497,31 @@ impl AppWindow {
         }), window, cx);
     }
 
+    /// Run an owned, non-persistent terminal in a modal overlay. Closing the
+    /// overlay ends it; an exited terminal closes its overlay automatically.
+    fn open_transient_terminal(&mut self, argv: Vec<String>, cwd: Option<String>, machine: Option<String>, cells: Option<(u32, u32)>, window: &mut Window, cx: &mut Context<Self>) -> Result<String, String> {
+        self.require_document(machine.as_deref())?;
+        let result = self.core.call("terminal.run", json!({
+            "argv": argv, "cwd": cwd, "on": machine, "keep": false,
+            "env": {"TERM":"xterm-256color","COLORTERM":"truecolor","TERM_PROGRAM":"herdr"},
+            "labels": {}
+        })).map_err(|e| format!("cannot start transient terminal: {e:#}"))?;
+        let address = result.get("address").and_then(Value::as_str).ok_or("terminal.run returned no address")?.to_owned();
+        let cell = crate::terminal::cell_size(window);
+        let (cols, rows) = cells.unwrap_or((80, 24));
+        let width = f32::from(cell.width) * cols as f32 / settings::zoom();
+        let height = f32::from(cell.height) * rows as f32 / settings::zoom();
+        let id = mods::new_overlay_id();
+        self.open_overlay(id.clone(), json!({
+            "kind":"dialog", "width":width, "height":height, "frame":"none",
+            "layout":{"type":"block","content":{"terminal":address}}
+        }), window, cx);
+        if let Some(overlay) = self.overlays.iter_mut().find(|overlay| overlay.id == id) {
+            overlay.transient_terminal = Some(address.clone());
+        }
+        Ok(address)
+    }
+
     /// Which copies are on screen, for `<mod>.<command>` (`mods::send_command`).
     fn publish_shown_copies(&self) {
         let (_, shown) = self.visible();
@@ -4403,6 +4544,9 @@ impl AppWindow {
     fn remove_overlay(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(i) = self.overlays.iter().position(|o| o.id == id) {
             let o = self.overlays.remove(i);
+            if let Some(address) = o.transient_terminal.as_ref() {
+                self.kill(vec![address.clone()], cx);
+            }
             if self.win_drag.as_ref().is_some_and(|d| d.id == o.id) {
                 self.win_drag = None;
             }
@@ -6218,11 +6362,14 @@ impl Render for AppWindow {
         let tracker = self.float_tracker(cx);
         let win_tracker = self.window_tracker(cx);
         let pane_drag = self.pane_drag_layer(cx);
+        let mut context = key_context("Herdr", "layout", &self.layout_name);
+        if self.layout_name == "rowan-terminal" { context.add("HerdrLegacy"); }
+        context.set("legacy_profile", crate::keys::legacy_profile(self.legacy_machine()));
         div()
             .id("herdr")
             .track_focus(&self.focus)
             // `layout:<name>` key sections apply while that layout shows.
-            .key_context(key_context("Herdr", "layout", &self.layout_name))
+            .key_context(context)
             .size_full()
             .relative()
             .bg(background)
