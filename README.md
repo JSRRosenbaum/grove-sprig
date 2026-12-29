@@ -90,14 +90,14 @@ fresh shells; they do not magically resume the old processes.
 ## Get Sprig
 
 Start with the [unsigned development packages](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee),
-not the official Herdr updater. The Linux archive includes the new app binary,
-the customization bundle, paired companion binaries, licenses and checksum
+not the official Herdr updater. Both archives include the new app binary, the
+customization bundle, paired companion binaries, licenses and checksum
 manifests.
 
 | Package | Requirements and limits |
 | --- | --- |
 | Linux x86-64 archive | glibc **2.44+**, system graphics/font libraries and Python 3.11+. Not a generic NixOS or portable older-distribution package. |
-| Windows x64 ZIP | Pending while the Windows cross-build host is offline; see the release notes for the current asset status. |
+| Windows x64 ZIP | Python 3.11+; unsigned preview. Built on Rowan while Ash was offline with Ghostty SIMD disabled; deployed and version-verified on Lappy. Keep ConPTY files in relative locations. |
 | macOS / ARM | No downloadable build in this preview. |
 
 1. Extract to a **new, versioned directory**, preserving the working installation.

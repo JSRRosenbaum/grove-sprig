@@ -28,16 +28,23 @@ release Linux x86-64 binary `0.1.21` built on Rowan and smoke-tested in an
 isolated Xvfb window (layout, hidden IDs, zoom controls, pane reference and
 About diagnostics).
 
-The Linux release package is
+The release package is
 [`sprig-0.1.21-f063bee`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee):
-app `0.1.21` (SHA-256 `0b9de388ed334d3abc32377947c6951daebae998181a22221e028b2d9c2fade1`),
-current `sprig/` bundle, previously qualified companion binaries (`herdr-core`
-0.1.17, `herdr-annotate`, `plannotator-tui`) and checksum manifests. Deployed
-the app binary to Rowan (`sprig-f063bee`) and Nix (`sprig-f063bee` with the Nix
-runtime wrapper); both reported `herdr-app 0.1.21`. Windows cross-build and
-Lappy deployment were not completed in this pass because Ash and Lappy were
-unreachable; no Windows asset is published yet. GitHub Actions remains
-disabled, so this remains an unofficial, non-CI-qualified preview.
+the Linux archive carries app `0.1.21` (SHA-256
+`0b9de388ed334d3abc32377947c6951daebae998181a22221e028b2d9c2fade1`), current
+`sprig/` bundle, previously qualified companion binaries (`herdr-core` 0.1.17,
+`herdr-annotate`, `plannotator-tui`) and checksum manifests. The Windows ZIP
+carries the cross-built `herdr-app.exe` `0.1.21` (SHA-256
+`19b02db48e6eeee4d375479d64dacdb3007b58d834eb2af06c4495e0532957ff`) and the
+same bundle/companions. The app binary is deployed on Rowan
+(`sprig-f063bee`), Nix (`sprig-f063bee` with the Nix runtime wrapper) and
+Lappy (`AppData\Local\Programs\herdr-app\herdr-app.exe`, previous binary kept as
+`herdr-app.prev.exe`); all three reported `herdr-app 0.1.21`. The Windows
+executable was built on Rowan because Ash was unreachable, is unsigned, and
+uses Ghostty's `-Dsimd=false` cross-build workaround; Lappy verified its
+version and `rowan-terminal` window state, while full physical-input/CI
+qualification remains pending. GitHub Actions remains disabled, so this remains
+an unofficial, non-CI-qualified preview.
 
 ## Front-end in the binary — 2026-11-06
 
