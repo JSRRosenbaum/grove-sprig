@@ -71,17 +71,17 @@ impl Render for TooltipLabel {
         let (colors, radius, spacing) = (tokens.colors, tokens.radius, tokens.spacing);
 
         Tooltip::new("shell-tooltip")
-            // The positioner puts the box against the trigger; this is the gap
+            // The positioner puts the box against the pointer; this is the gap
             // between the two, and it belongs to the content because the
             // positioner has no spacing of its own.
-            .m(spacing.xs)
+            .m(spacing.md)
             .px(spacing.sm)
             .py(spacing.xxs)
             .bg(colors.surface)
             .text_color(colors.surface_foreground)
             .border_1()
             .border_color(colors.border)
-            .rounded(radius.md)
+            .rounded(radius.none)
             .text_sm()
             .child(self.text.clone())
     }

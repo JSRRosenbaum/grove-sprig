@@ -390,6 +390,8 @@ export default class Agents extends View {
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       return machine && raw.startsWith(`${machine}/`) ? a.address.split("/").pop() : raw;
     };
+    const spaceCounts = new Map();
+    for (const a of list) spaceCounts.set(a.space, (spaceCounts.get(a.space) ?? 0) + 1);
     const detail = new Map(list.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
     const seen = {};
     for (const a of list) { const k = `${scope?.labels?.[a.space] ?? a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
@@ -434,13 +436,14 @@ export default class Agents extends View {
           cx.notify();
         })
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
-      // Under a space header the space goes without saying; an automatic tab number says nothing.
-      // Without a space header above (priority, pinned) the row names its space.
-      const full = byPriority || isPinned;
+      // A single agent in a space is represented by its space title alone;
+      // multi-agent spaces still need the title/model lines to distinguish rows.
+      const single = spaceCounts.get(a.space) === 1;
+      const full = byPriority || isPinned || single;
       const name = full ? scope?.labels?.[a.space] || a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       const info = shared("rowan.agents.details") === false ? [] : metadataLines(metadata(all.find(k => k.address === a.address), now));
       const detailsLine = info.join(" · ");
-      const secondary = [full && more ? more : null, detailsLine || null].filter(Boolean);
+      const secondary = single ? [] : [full && more ? more : null, detailsLine || null].filter(Boolean);
       const line = h_flex()
         .id(`ag-${a.address}`)
         .px(16)
@@ -511,11 +514,12 @@ export default class Agents extends View {
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
-    this.visibleAgents = collapsed ? list : groups.flatMap(g => this.folded.has(g.id) ? [] : g.members);
+    const soloGroup = (g) => !byPriority && g.id !== "pinned" && g.members.length === 1;
+    this.visibleAgents = collapsed ? list : groups.flatMap(g => !soloGroup(g) && this.folded.has(g.id) ? [] : g.members);
     if (!this.visibleAgents.some(a => a.address === this.cursor)) this.cursor = null;
     const rows = collapsed
       ? list.flatMap(withKids)
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+      : groups.flatMap((g) => soloGroup(g) ? g.members.flatMap(withKids) : [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
 
     return v_flex()
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))

@@ -73,6 +73,8 @@ available in the [upstream repository](https://github.com/kyle-avrett/herdr-squa
 ## Controls
 
 - Select a space or tab by clicking it; right-click for its context menu.
+  Closing a workspace from its context menu happens immediately; the keyboard
+  workspace-close shortcut still asks for confirmation first.
 - The `+` after the last tab opens terminal, agent, space, and worktree actions.
 - New worktree immediately creates an automatically named branch from the current
   checkout and its workspace, without a naming prompt. Open worktree still shows
@@ -154,8 +156,9 @@ Use `--app-home` / `--agent-home` for explicit alternate installation roots.
 - The sidebar follows the legacy terminal reference: centered herd tabs, centered
   green machine separators, and dense single-line workspace rows with left status
   marks; workspace IDs appear in the hover tooltip. The large brand blocks are
-  absent; the compact footer shows Keys and text-size controls unless hidden in
-  Settings → Sprig. Machines use the available area while Agents is collapsed,
+  absent; the compact footer shows Keys unless hidden in Settings → Sprig.
+  Sidebar text size is configured in Settings → Sprig instead. Machines use the
+  available area while Agents is collapsed,
   or four fifths when expanded. Workspace rows never append branch metadata,
   including feature/worktree branches and `(detached)`. Explicit workspace names,
   tree gutters, status marks and `w…` tooltips are preserved.
@@ -240,12 +243,14 @@ Use `--app-home` / `--agent-home` for explicit alternate installation roots.
 
 ### Sidebar text size and panel controls
 
-The centered `− 80% +` controls at the bottom of the workspace sidebar pane adjust sidebar text
+The **Settings → Sprig → Sidebar text size** control adjusts sidebar text
 as a fraction of the terminal's configured font size, independently of global zoom. The default is **80%**
 (previous compact text was about 67% with the nominal 15-unit terminal font).
-`−` / `+` change it in five-percentage-point steps from 60% to 120%; click the percentage
-to reset to 80%. Workspace rows and agent typography scale with it; the saved ratio
+The stepper changes it in five-percentage-point steps from 60% to 120%; Reset
+returns it to 80%. Workspace rows and agent typography scale with it; the saved ratio
 follows later terminal-size/zoom changes without changing those settings itself.
+The sidebar footer now has only the Keys button; it no longer duplicates the
+font-size controls.
 
 Equivalent native mod commands:
 
@@ -292,7 +297,7 @@ with no action at an edge, stale focus, unavailable machine, or off-herd workspa
 **Ctrl+Alt+Up/Down** switches workspaces; **Ctrl+Alt+Left/Right** switches herds.
 
 The centered **Keys** footer button (also available as `?` in the compact sidebar)
-opens the searchable guide; the centered font-ratio control remains at the bottom.
+opens the searchable guide; sidebar text size lives in Settings → Sprig.
 The guide resolves terminal > current layout > global bindings, labels mod-only
 bindings, and searches readable action names as well as shortcut text.
 

@@ -145,7 +145,8 @@ test('help button stays discoverable in compact mode and uses an effective hint'
     assert.equal(button.hint, 'Keybinds (ctrl-space f)');
     assert.equal(button.items[0], compact ? '?' : 'Keys');
     button.click(); assert.equal(calls.at(-1).name, 'app.help');
-    assert.equal(Boolean(find(root, 'sidebar-font-controls')), !compact);
+    assert.equal(Boolean(find(root, 'sidebar-font-controls')), false);
+    assert.equal(Boolean(find(root, 'sidebar-font-smaller')), false);
   }
 });
 
@@ -460,6 +461,16 @@ test('space actions target only the focused ready herd member and its machine', 
   mod.command('herd-add'); calls.length = 0;
   mod.command('active:space.new'); mod.command('active:space.rename');
   assert.equal(calls.length, 0);
+});
+
+test('keyboard workspace close keeps the confirmation path while the context menu confirms', async () => {
+  const {mod, world, calls} = await setup();
+  const a = space('a');
+  world.spaces = [a];
+  world.focus = {space: 'a', tab: 'a-tab'};
+  mod.inventory(world.spaces);
+  mod.command('active:space.close');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), {name: 'space.close', args: {id: 'a'}});
 });
 
 test('sidebar ratio follows terminal size independently of global zoom and survives reload', async () => {

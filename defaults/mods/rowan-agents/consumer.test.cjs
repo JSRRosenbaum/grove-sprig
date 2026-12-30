@@ -43,8 +43,10 @@ function host(initial = {}, storage = new Map(), backend = {}) {
     shared: key => state.get(key),
     setShared: (key, value) => state.set(key, value),
     settings: () => ({ font_size: 15 }),
-    theme: () => ({ chrome: "#000", border: "#111", dim: "#222", foreground: "#fff", hover: "#333" }),
-    agents: () => backend.agents ?? currentAgents, terminals: () => backend.terminals ?? currentTerminals, panes: () => [], spaces: () => [],
+    theme: () => ({ chrome: "#000", border: "#111", dim: "#222", foreground: "#fff", hover: "#333",
+      muted: "#444", selected: "#555", working: "#666", idle: "#777", done: "#888", blocked: "#999" }),
+    agents: () => backend.agents ?? currentAgents, terminals: () => backend.terminals ?? currentTerminals,
+    panes: () => backend.panes ?? [], spaces: () => backend.spaces ?? [],
     setAgentOrder: order => calls.push({ name: "setAgentOrder", order }),
     focused: () => focus,
     run: (name, args) => { calls.push({ name, args }); backend.run?.(name, args); },
@@ -236,6 +238,51 @@ test("shared pins and unpins propagate between panel clients", async () => {
   one.render();
   assert.equal(backend.agents[0].pinned, false);
   assert.equal(one.instance.order[0], "t2");
+});
+
+test("a space with one agent renders as one space-title row; multi-agent spaces keep detail lines", () => {
+  const now = Date.now();
+  const term = (address, provider, model) => ({
+    address, state: "live", report: { app: "omp" }, foreground: { pid: 123 },
+    labels: { "rowan.omp": JSON.stringify({ v: 1, pid: 123, session: "s", at: now, provider, model }) },
+  });
+  const agent = (address, space, space_name, title, seq) => ({
+    address, pane: `p-${address}`, space, space_name, tab: `tab-${address}`, title, status: "working", seq,
+  });
+  const treeText = (node) => typeof node === "string" ? node : (node?.childNodes ?? []).map(treeText).join(" ");
+  const find = (node, id) => node?.id === id ? node : (node?.childNodes ?? []).map(child => find(child, id)).find(Boolean);
+  for (const sort of ["priority", "grouped"]) {
+    const h = host({
+      "rowan.sidebar.scope": { spaceIds: ["a", "b", "c"], labels: { a: "wA", b: "wB", c: "wC" } },
+      "rowan.agents.collapsed": false, "agents.sort": sort,
+    });
+    h.setAgents([
+      agent("t1", "a", "Alpha", "Task Alpha", 1),
+      agent("t2", "b", "Beta", "Task Beta", 2),
+      agent("t3", "c", "Gamma", "Task Gamma", 3),
+      agent("t4", "c", "Gamma", "Task Delta", 4),
+    ]);
+    h.setTerminals([
+      term("t1", "only", "one"), term("t2", "only", "two"),
+      term("t3", "multi", "task"), term("t4", "multi", "task"),
+    ]);
+    const tree = h.render();
+    const text = treeText(tree);
+    for (const [row, spaceTitle, task] of [["ag-t1", "wA", "Task Alpha"], ["ag-t2", "wB", "Task Beta"]]) {
+      const node = find(tree, row);
+      assert.ok(node, `${sort}: row ${row} is rendered`);
+      const rowText = treeText(node);
+      assert.ok(rowText.includes(spaceTitle), `${sort}: ${row} shows its space title: ${rowText}`);
+      assert.ok(!rowText.includes(task), `${sort}: ${row} omits the agent title: ${rowText}`);
+    }
+    assert.ok(!text.includes("only / one") && !text.includes("Task Alpha"), `${sort}: single agent space has no detail line`);
+    assert.ok(text.includes("multi / task"), `${sort}: multi-agent space keeps model detail`);
+    assert.ok(text.includes("Task Gamma") && text.includes("Task Delta"), `${sort}: multi-agent rows keep their titles`);
+    if (sort === "grouped") {
+      assert.ok(!find(tree, "sp-a") && !find(tree, "sp-b"), `${sort}: single-agent spaces have no group header`);
+      assert.ok(find(tree, "sp-c"), `${sort}: multi-agent space keeps its group header`);
+    }
+  }
 });
 
 test("legacy pins wait for matching live agents and never override a shared decision", () => {

@@ -18,13 +18,13 @@ export const sprigPage = {
         this.row(
           t,
           "Sidebar text size",
-          "Sidebar text relative to terminal text. The sidebar footer also has − and + controls.",
+          "Sidebar text relative to terminal text.",
           h_flex().gap(8).items_center()
             .child(this.stepper(t, "st-sprig-ratio", `${Math.round(ratio * 100)}%`,
               () => setRatio(ratio * 100 - 5), () => setRatio(ratio * 100 + 5)))
             .child(this.button(t, "st-sprig-ratio-reset", "Reset", () => setRatio(80))),
         ),
-        this.row(t, "Show sidebar footer", "Show the Keys button and text-size controls at the bottom of the sidebar.", this.toggle(t, "st-sprig-footer", footer, () => {
+        this.row(t, "Show sidebar footer", "Show the Keys button at the bottom of the sidebar.", this.toggle(t, "st-sprig-footer", footer, () => {
           setShared("rowan.sidebar.footer", !footer);
           cx.notify();
         })),
@@ -34,7 +34,7 @@ export const sprigPage = {
         })),
       ], "Sprig sidebar display options."))
       .child(this.group(t, "Agents", [
-        this.row(t, "Show agent details", "Show each agent's model, context and cache details on one compact line below its row.", this.toggle(t, "st-sprig-agent-details", agentDetails, () => {
+        this.row(t, "Show agent details", "Show model, context and cache details beneath rows for spaces with more than one agent.", this.toggle(t, "st-sprig-agent-details", agentDetails, () => {
           setShared("rowan.agents.details", !agentDetails);
           cx.notify();
         })),

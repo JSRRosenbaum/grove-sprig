@@ -1002,11 +1002,6 @@ export default class Spaces extends View {
         .children(this.grouped(t, compact, rows, inventory)))
       .when(shared("rowan.sidebar.footer") !== false, e => e
         .child(h_flex().id("sidebar-help").h(this.metrics.rowHeight + 4).flex_none().items_center().justify_center()
-          .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => legacyHelp ? run("mod.open", {name: "rowan-help"}) : run("app.help"))))
-        .when(!compact, e => e.child(h_flex().id("sidebar-font-controls").px(14)
-          .h(this.metrics.rowHeight + 4).flex_none().gap(3).items_center().justify_center()
-          .child(ratioControl("sidebar-font-smaller", "−", "Smaller sidebar text", () => this.command("font-smaller")))
-          .child(ratioControl("sidebar-font-reset", `${Math.round(this.metrics.ratio * 100)}%`, "Sidebar text / terminal text. Click to reset to 80%.", () => this.command("font-reset")))
-          .child(ratioControl("sidebar-font-larger", "+", "Larger sidebar text", () => this.command("font-larger"))))));
+          .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => legacyHelp ? run("mod.open", {name: "rowan-help"}) : run("app.help")))));
   }
 }

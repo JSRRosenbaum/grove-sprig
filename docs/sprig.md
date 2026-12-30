@@ -40,12 +40,17 @@ shell/pane commands and Worktrunk/Workthreads dispatch remain.
 
 The Settings window now has a **Sprig** section with sidebar text size,
 sidebar footer, dimmed offline machine headings and agent details controls.
-Agent detail lines are condensed into a single compact line when shown, and
-can be hidden from that section.
+Sidebar font-size controls were removed from the sidebar footer; text size is
+set only in Settings → Sprig. Agent detail lines are condensed into a single
+compact line when shown, and can be hidden from that section. A space with only
+one agent renders as a single row with its icon, space title, time and status;
+multi-agent spaces retain the detail lines needed to distinguish agents.
+Closing a workspace from its right-click context menu acts immediately; the
+keyboard workspace-close path keeps the existing confirmation dialog.
 The sidebar also follows the requested display rules: herd tabs only switch
 (each herd has no per-tab remove control and disappears after its last machine
 moves away), workspaces expose their stable IDs through the native hover
-tooltip instead of inline hover text, offline machine headings use the dark
+tooltip (now square, theme-colored and offset from the pointer) instead of inline hover text, offline machine headings use the dark
 `offline` tone without an exclamation mark, and the move menu can place a
 machine in a new herd.
 
