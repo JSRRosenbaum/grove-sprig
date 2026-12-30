@@ -10,9 +10,10 @@ close. `defaults/keys.json` now ships Rowan's selected prefix-free key profile
 (`Alt+1…9` tabs, `Ctrl+1…9` spaces, `Alt+Left/Right` tabs, `Alt+Up/Down`
 spaces, `Alt+H/J/K/L` panes, `Alt+Enter`/`Alt+Shift+Enter` splits,
 `Alt+Esc` pane close, `Ctrl+Alt+Arrow` pane focus, `Alt+Shift+Up/Down` agents,
-plus `Ctrl+Shift+A` archive and `Ctrl+Shift+I` pane reference). Untouched
-`v0.1.21` shipped key files migrate byte-for-byte; edited personal profiles are
-preserved.
+plus `Ctrl+Shift+A` archive and `Ctrl+Shift+I` pane reference). On first launch,
+existing `keys.json` and `legacy-keys.json` are backed up (`*.before-key-profile-*`)
+and replaced once with the shipped profile so it is active immediately; after
+that one-time migration, personal edits are preserved.
 
 Bare window launches from OMP/tool sessions (`OMP_BASH_SESSION`,
 `OMP_DAEMON_RESUME`, `PI_TOOL_CALL_ID`, `OMPCODE`) now refuse with a clear

@@ -290,7 +290,9 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
     let originals = SHIPPED_KEYS;
     #[cfg(target_os = "macos")]
     let originals = SHIPPED_MACOS_KEYS;
-    let text = load_text(&path(), DEFAULTS, originals)?;
+    let keys_path = path();
+    force_selected_key_profile(&keys_path)?;
+    let text = load_text(&keys_path, DEFAULTS, originals)?;
     let metadata = crate::mods::app_dir().join("legacy-keys.json");
     if !metadata.exists() {
         let bindings = parse_scoped(&text, None, cx)?;
@@ -310,6 +312,37 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
     }
     LEGACY.with_borrow_mut(|stored| *stored = Some(profiles));
     Ok(bindings)
+}
+
+const FORCED_KEY_PROFILE_MARKER: &str = ".key-profile-selected-2026-12-30";
+
+/// One-time migration for the selected prefix-free key profile. Existing
+/// personal keys and legacy key metadata are backed up, then replaced so the
+/// new shipped profile is actually active; after the marker exists, personal
+/// edits are preserved normally.
+fn force_selected_key_profile(path: &std::path::Path) -> Result<(), String> {
+    let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let marker = dir.join(FORCED_KEY_PROFILE_MARKER);
+    if marker.exists() {
+        return Ok(());
+    }
+    match std::fs::read(path) {
+        Ok(existing) if existing != DEFAULTS.as_bytes() => {
+            let backup = crate::window::aside(path, "before-key-profile");
+            std::fs::write(&backup, &existing).map_err(|e| e.to_string())?;
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    let legacy = dir.join("legacy-keys.json");
+    if legacy.exists() {
+        let backup = crate::window::aside(&legacy, "before-key-profile");
+        std::fs::rename(&legacy, &backup).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(path, DEFAULTS).map_err(|e| e.to_string())?;
+    std::fs::write(&marker, "selected-key-profile\n").map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Result<String, String> {
@@ -605,6 +638,37 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&path).unwrap(), defaults);
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn selected_key_profile_is_clobbered_once_with_backups() {
+        let dir = std::env::temp_dir().join(format!("herdr-keys-profile-migration-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let keys = dir.join("keys.json");
+        let legacy = dir.join("legacy-keys.json");
+        std::fs::write(&keys, r#"{"global":{"alt-1":"space.select:1"}}"#).unwrap();
+        std::fs::write(&legacy, r#"{"bindings":{}}"#).unwrap();
+
+        super::force_selected_key_profile(&keys).unwrap();
+        assert_eq!(std::fs::read_to_string(&keys).unwrap(), super::DEFAULTS);
+        assert!(dir.join(super::FORCED_KEY_PROFILE_MARKER).is_file());
+        assert!(!legacy.exists(), "legacy key overlay would shadow the selected profile");
+        let backups = || std::fs::read_dir(&dir).unwrap().filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".before-key-profile-")).collect::<Vec<_>>();
+        let names = backups();
+        assert!(names.iter().any(|name| name.starts_with("keys.json.before-key-profile-")), "{names:?}");
+        assert!(names.iter().any(|name| name.starts_with("legacy-keys.json.before-key-profile-")), "{names:?}");
+        let backup = dir.join(names.iter().find(|name| name.starts_with("keys.json.before-key-profile-")).unwrap());
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), r#"{"global":{"alt-1":"space.select:1"}}"#);
+
+        // Once the migration marker exists, a later personal edit is not clobbered.
+        let edited = r#"{"global":{"f6":"app.settings"}}"#;
+        std::fs::write(&keys, edited).unwrap();
+        super::force_selected_key_profile(&keys).unwrap();
+        assert_eq!(std::fs::read_to_string(&keys).unwrap(), edited);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

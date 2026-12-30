@@ -719,9 +719,12 @@ the build doesn't do.
 
 ## Keys: `keys.json`
 
-On upgrade, an untouched keys file from an earlier release gets the current
-shortcuts. Any edit, even whitespace, keeps the entire file as yours; new default
-shortcuts must then be added by hand.
+On the first launch of this build, an existing `keys.json` and
+`legacy-keys.json` are backed up beside them as
+`*.before-key-profile-<timestamp>` and replaced once with the shipped key
+profile, so the selected bindings are active immediately. After that one-time
+migration, edits—even whitespace—are preserved; later default shortcuts must be
+added by hand.
 
 ```json
 {
