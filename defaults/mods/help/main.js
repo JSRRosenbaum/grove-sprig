@@ -408,8 +408,8 @@ export default class Help extends View {
         .border_1().border_color(active ? t.accent : t.border).bg(active ? t.selected : t.surface).text_size(11).text_color(t.foreground)
         .cursor_pointer().hover(e => e.bg(t.hover)).tooltip(hint).on_click(action).child(label);
       const cellWidth = text => Math.max(...Array.from(text).map(ch => /[←→↑↓·]/.test(ch) ? 0.82 : 0.62)) * bodySize * Array.from(text).length;
-      const measuredWidth = this.bodyWidth > 0 ? this.bodyWidth : 1400;
-      const measuredHeight = this.bodyHeight > 0 ? this.bodyHeight : 250;
+      const measuredWidth = this.bodyWidth > 120 ? this.bodyWidth : 1400;
+      const measuredHeight = this.bodyHeight > 48 ? this.bodyHeight : 250;
       const totalUnits = visible.length + groups.length * 0.65;
       const unitsPerColumn = Math.max(1, Math.floor(Math.max(48, measuredHeight - 8) / rowHeight));
       const columnsByHeight = Math.max(1, Math.ceil(totalUnits / unitsPerColumn));
