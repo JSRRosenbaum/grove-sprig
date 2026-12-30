@@ -204,6 +204,39 @@ test('column flow splits tall groups and shares columns with narrow groups', asy
   }));
   assert.ok(columns.some(col => col.some(item => item.type === 'header' && item.continued)));
 });
+ test('warning stays hidden when the chosen column layout fits the available body', async () => {
+  const list = [
+    binding('layout:rowan-terminal', 'ctrl-1', 'rowan-spaces.active:space.new'),
+    binding('layout:rowan-terminal', 'ctrl-2', 'rowan-spaces.worktree-new'),
+    binding('layout:rowan-terminal', 'ctrl-3', 'rowan-spaces.workspace-next'),
+    binding('layout:rowan-terminal', 'ctrl-4', 'rowan-spaces.workspace-prev'),
+    binding('layout:rowan-terminal', 'ctrl-5', 'rowan-spaces.active:space.rename'),
+    binding('layout:rowan-terminal', 'ctrl-6', 'rowan-spaces.active:space.close'),
+    binding('layout:rowan-terminal', 'ctrl-7', 'rowan-spaces.herd-prev'),
+    binding('layout:rowan-terminal', 'ctrl-8', 'rowan-spaces.herd-next'),
+    binding('layout:rowan-terminal', 'ctrl-9', 'tab.new'),
+    binding('layout:rowan-terminal', 'ctrl-0', 'tab.prev'),
+    binding('layout:rowan-terminal', 'ctrl-q', 'tab.next'),
+    binding('layout:rowan-terminal', 'ctrl-w', 'tab.move:left'),
+    binding('layout:rowan-terminal', 'ctrl-e', 'tab.rename'),
+    binding('layout:rowan-terminal', 'ctrl-r', 'tab.close'),
+    binding('layout:rowan-terminal', 'ctrl-t', 'tab.select:1'),
+    binding('layout:rowan-terminal', 'ctrl-y', 'pane.copy_ref'),
+    binding('layout:rowan-terminal', 'ctrl-u', 'pane.resize_mode'),
+    binding('layout:rowan-terminal', 'ctrl-i', 'pane.split:down'),
+    binding('layout:rowan-terminal', 'ctrl-o', 'pane.swap:right'),
+    binding('layout:rowan-terminal', 'ctrl-p', 'pane.close'),
+    binding('layout:rowan-terminal', 'ctrl-a', 'pane.cycle:next'),
+    binding('layout:rowan-terminal', 'ctrl-s', 'app.help'),
+    binding('layout:rowan-terminal', 'ctrl-d', 'app.settings'),
+  ];
+  const {help} = await setup(list, 'rowan-terminal', {panel: true});
+  help.bodyWidth = 900;
+  help.bodyHeight = 210;
+  const rendered = text(help.render({}));
+  assert.doesNotMatch(rendered, /Not all keybinds fit/);
+});
+
 test('favorites star persists and favorites-only view compresses the guide', async () => {
   const list = [
     binding('layout:rowan-terminal', 'ctrl-space shift-s', 'app.settings'),

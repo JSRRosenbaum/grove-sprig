@@ -422,12 +422,12 @@ export default class Help extends View {
       const maxUsefulColumns = Math.max(1, Math.ceil((visible.length + groups.length) / 2));
       const widthCap = Math.min(maxColumnsByWidth, maxUsefulColumns);
       let columnCount = 0;
-      const fitBudget = bodyAvailable * 1.12;
+      const fitBudget = bodyAvailable * 1.2;
       for (let candidate = 1; candidate <= widthCap; candidate++) {
         if (packedHeight(candidate) <= fitBudget) { columnCount = candidate; break; }
       }
-      const fitLimited = packedHeight(widthCap) > bodyAvailable * 1.15;
       if (!columnCount) columnCount = widthCap;
+      const fitLimited = packedHeight(columnCount) > bodyAvailable * 1.2;
       const columns = flowColumns(groups, columnCount);
       const bodyContent = visible.length === 0 && favoritesOnly
         ? div().py(12).text_color(t.dim).child(f ? "No favorites match this filter." : "No favorites yet — star a shortcut with ☆.")
