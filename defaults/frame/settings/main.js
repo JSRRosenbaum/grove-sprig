@@ -11,12 +11,14 @@ import { updatesPage } from "./pages/updates.js";
 import { privacyPage } from "./pages/privacy.js";
 import { sprigPage } from "./pages/sprig.js";
 import { keybindsPage } from "./pages/keybinds.js";
+import { rehydratePage } from "./pages/rehydrate.js";
 
 const sections = () => [
   { id: "look", title: "Look", icon: "palette" },
   ...(window()?.platform === "macos" ? [{ id: "keyboard", title: "Keyboard", icon: "keyboard" }] : []),
   { id: "machines", title: herdEnabled() ? "Your herd" : "Machines", icon: "server" },
   { id: "sprig", title: "Sprig", icon: "palette" },
+  { id: "rehydrate", title: "Rehydrate", icon: "refresh" },
   { id: "keybinds", title: "Keybinds", icon: "keyboard" },
   { id: "alerts", title: "Alerts", icon: "bell" },
   { id: "updates", title: "Updates", icon: "refresh" },
@@ -32,6 +34,7 @@ export default class Settings extends View {
     this.picking = null;
     this.initLook();
     this.initKeybinds();
+    this.initRehydrate();
     this.initHerd();
     this.selectSection(props()?.section ?? "look", cx);
     cx.spawn(async (cx) => {
@@ -69,6 +72,7 @@ export default class Settings extends View {
       this.rootScroll?.release();
       this.rootScroll = ScrollHandle.new();
       if (section === "machines") this.enterHerd(cx);
+      if (section === "rehydrate") this.loadRehydrate(cx);
     }
     this.focus(cx);
     cx.notify();
@@ -209,4 +213,4 @@ export default class Settings extends View {
   }
 }
 
-Object.assign(Settings.prototype, ui, store, lookPage, sprigPage, keyboardPage, keybindsPage, herdPage, alertsPage, updatesPage, privacyPage);
+Object.assign(Settings.prototype, ui, store, lookPage, sprigPage, keyboardPage, keybindsPage, herdPage, alertsPage, updatesPage, privacyPage, rehydratePage);

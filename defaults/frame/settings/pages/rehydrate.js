@@ -1,0 +1,108 @@
+import { v_flex, h_flex } from "gpui-base";
+import { appHome, exec, run } from "herdr";
+
+const INTEGRATIONS = [
+  ["claude", "Claude Code"], ["codex", "Codex"], ["pi", "pi"], ["omp", "OMP"],
+  ["aurora", "Aurora"], ["agy", "Antigravity CLI"], ["crush", "Crush"], ["opencode", "OpenCode"],
+  ["droid", "Droid"], ["cursor", "Cursor"], ["copilot", "Copilot CLI"],
+  ["grok", "Grok"], ["muse", "Muse"],
+];
+
+const engine = () => `${appHome()}/mods/revive/revive.mjs`;
+
+function parseDoctor(result) {
+  if (!result || result.code !== 0) return { error: String(result?.stderr || result?.stdout || "revive.mjs doctor failed").trim() };
+  try {
+    const doctor = JSON.parse(result.stdout);
+    return { doctor };
+  } catch {
+    return { error: "revive.mjs doctor returned invalid JSON" };
+  }
+}
+
+export const rehydratePage = {
+  initRehydrate() {
+    if (this.rehydrateState) return;
+    this.rehydrateState = { doctor: null, error: null, message: null, loading: false, busy: null };
+  },
+
+  loadRehydrate(cx) {
+    this.initRehydrate();
+    if (this.rehydrateState.loading) return;
+    this.rehydrateState.loading = true;
+    this.rehydrateState.error = null;
+    cx?.spawn?.(async (cx) => {
+      let next;
+      try {
+        next = parseDoctor(await exec("node", [engine(), "doctor"]));
+      } catch (error) {
+        next = { error: String((error?.message ?? error) || "Could not run revive.mjs") };
+      }
+      this.rehydrateState.loading = false;
+      if (next.doctor) this.rehydrateState.doctor = next.doctor;
+      if (next.error) this.rehydrateState.error = next.error;
+      cx?.notify?.();
+    });
+  },
+
+  runRehydrate(action, cx) {
+    this.initRehydrate();
+    if (this.rehydrateState.busy) return;
+    this.rehydrateState.busy = action;
+    this.rehydrateState.message = null;
+    this.rehydrateState.error = null;
+    cx?.notify?.();
+    cx?.spawn?.(async (cx) => {
+      try {
+        const r = await exec("node", [engine(), action]);
+        const text = `${r?.stdout ?? ""}${r?.stderr ?? ""}`.trim();
+        if (r?.code !== 0) this.rehydrateState.error = text || `revive.mjs ${action} exited ${r?.code}`;
+        else this.rehydrateState.message = text || (action === "install" ? "Hooks installed." : "Running sessions remembered.");
+      } catch (error) {
+        this.rehydrateState.error = String((error?.message ?? error) || `Could not run revive.mjs ${action}`);
+      }
+      this.rehydrateState.busy = null;
+      cx?.notify?.();
+      this.rehydrateState.loading = false;
+      this.loadRehydrate(cx);
+    });
+  },
+
+  rehydrate(t, cx) {
+    this.initRehydrate();
+    const state = this.rehydrateState;
+    const doctor = state.doctor;
+    const integrations = doctor
+      ? INTEGRATIONS.map(([key, name]) => {
+          const value = key === "aurora" ? (doctor.aurora ?? doctor.omp) : doctor[key];
+          return {
+            key, name,
+            state: value === true ? "ready" : value === false ? "missing" : "not detected",
+          };
+        })
+      : [];
+    const agents = integrations.filter((i) => i.state !== "not detected");
+    const ready = agents.filter((i) => i.state === "ready").length;
+    const shells = doctor?.shell ? Object.entries(doctor.shell).filter(([, on]) => on).map(([name]) => name) : [];
+    const status = state.loading ? "Checking setup…"
+      : state.error ? "Setup check failed."
+        : doctor ? (agents.length && ready === agents.length && shells.length ? `${ready} integration${ready === 1 ? "" : "s"} ready · ${shells.join(", ")} shell` : `${ready} of ${agents.length} integration${agents.length === 1 ? "" : "s"} ready`) : "Setup has not been checked yet.";
+    const actionButton = (id, label, action, primary = false) =>
+      this.button(t, id, state.busy === action ? "Working…" : label,
+        (_e, cx) => this.runRehydrate(action, cx), primary ? "primary" : "secondary");
+    return v_flex().w_full().gap(20)
+      .child(this.group(t, "Session recovery", [
+        this.row(t, "Revive sessions", "Resume or fork coding-agent sessions remembered on this computer. Sessions come back in their own folder; terminal panes and files stay intact.", this.button(t, "st-rehydrate-open", "Open Revive", () => run("mod.open", { name: "revive" }), "primary")),
+        this.row(t, "Hooks and shell integration", "Install Revive's hooks for the agents found here and its prompt hook for your shells. Runs locally; it never starts an agent.", actionButton("st-rehydrate-install", "Install hooks", "install")),
+        this.row(t, "Remember running sessions", "Record sessions that started before the hooks were installed (Claude Code, Codex, Grok, OMP and Aurora).", actionButton("st-rehydrate-adopt", "Remember running", "adopt")),
+      ], "Revive starts agents only from their saved sessions. Automatic resume leaves approval and sandbox bypass flags off."))
+      .child(this.group(t, "Setup", [
+        this.row(t, "Status", status, this.button(t, "st-rehydrate-refresh", "Check again", () => this.loadRehydrate(cx))),
+        ...integrations.map((item) => this.row(t, item.name,
+          item.state === "ready" ? "Hooks or extension installed." : item.state === "missing" ? "Installed, but Revive's hooks are missing." : "Not detected on this computer.",
+          this.pill(t, item.state, item.state === "ready" ? "accent" : item.state === "missing" ? "warn" : "muted"))),
+      ])
+        .when(Boolean(state.message), (el) => el.child(this.caption(t, state.message)))
+        .when(Boolean(state.error), (el) => el.child(this.notice(t, state.error))))
+  },
+};

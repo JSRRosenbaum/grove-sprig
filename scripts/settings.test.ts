@@ -97,6 +97,9 @@ let themeList: { name: string; light: boolean; colors: { background: string; ter
 const makeElement = () => record ? recordElement() : element;
 let unavailable: Record<string, unknown> = {};
 let herdHc: ((args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>) | undefined;
+let rehydrateDoctor: Record<string, unknown> = { claude: true, omp: true, shell: { bash: true } };
+const rehydrateCalls: string[] = [];
+let rehydrateFailure: string | undefined;
 mock.module("gpui-kit", () => ({ View: class {}, div: makeElement, svg: makeElement, image: makeElement, PathBuilder: {} }));
 mock.module("gpui-base", () => ({
   h_flex: makeElement, v_flex: makeElement, TextView: {}, Popup: { new: makeElement },
@@ -113,7 +116,12 @@ mock.module("herdr", () => ({
   keys: () => [{ section: "layout:example", keys: "ctrl-space c", action: "rowan-spaces.active:tab.new" }],
   updates: () => ({ app: {}, core: { version: "0.1.22" } }),
   hc: async (args: string[]) => herdHc ? herdHc(args) : ({ code: 0, stdout: '{"machines":[]}', stderr: "" }),
-  exec: async () => {
+  exec: async (_command: string, args?: string[]) => {
+    if (args?.[0]?.endsWith("/mods/revive/revive.mjs")) {
+      rehydrateCalls.push(args[1] ?? "");
+      if (rehydrateFailure) return { code: 1, stdout: "", stderr: rehydrateFailure };
+      return { code: 0, stdout: args[1] === "doctor" ? JSON.stringify(rehydrateDoctor) : `${args[1]} ok\n`, stderr: "" };
+    }
     if (wslList instanceof Error) throw wslList;
     return wslList;
   },
@@ -727,4 +735,43 @@ test("Add a machine closes Settings before opening the settings hand-off", () =>
       })],
     ]);
   } finally { Object.assign(globalThis, { window: previous }); }
+});
+
+test("Rehydrate settings opens Revive, installs hooks and reports setup state", async () => {
+  const view = new Settings();
+  view.initRehydrate();
+  view.rehydrateState = { doctor: { claude: true, omp: true, aurora: true, crush: true, shell: { bash: true } }, loading: false, busy: null };
+  rehydrateCalls.length = 0;
+  rehydrateFailure = undefined;
+  commands.length = 0;
+  const t = {
+    border: "#333", background: "#111", foreground: "#eee", dim: "#aaa", accent: "#abc",
+    accent_foreground: "#000", control: "#222", controlHover: "#333", subtleBorder: "#444",
+    card: "#222", muted: "#aaa", working: "#ff0",
+  };
+  record = true;
+  try {
+    const tree = view.rehydrate(t, { notify() {} });
+    const open = control(tree, "st-rehydrate-open");
+    expect(open?.click).toBeFunction();
+    open?.click(null, {});
+    expect(commands).toContain("mod.open");
+    const install = control(tree, "st-rehydrate-install");
+    expect(install?.click).toBeFunction();
+    const tasks: Array<(cx: unknown) => Promise<void>> = [];
+    const cx = { notify() {}, spawn(task: (cx: unknown) => Promise<void>) { tasks.push(task); } };
+    install?.click(null, cx);
+    await tasks.shift()!({ notify() {}, spawn() {} });
+    await Promise.resolve();
+    expect(rehydrateCalls).toContain("install");
+    expect(JSON.stringify(view.rehydrateState)).toContain("install ok");
+    view.rehydrateState.loading = false;
+    const refreshed = view.rehydrate(t, cx);
+    expect(JSON.stringify(refreshed)).toContain("Claude Code");
+    expect(JSON.stringify(refreshed)).toContain("Crush");
+    expect(JSON.stringify(refreshed)).toContain("bash shell");
+  } finally {
+    record = false;
+    rehydrateFailure = undefined;
+  }
 });

@@ -86,3 +86,8 @@ TUI mode layout and mod (`mods/tui`, `layouts/tui.json`, and the
 https://github.com/kryptamine/herdr-tui-mode (MIT License,
 Copyright (c) 2026 Alexander Satretdinov). The license is included at
 `defaults/mods/tui/LICENSE`.
+
+The built-in Revive mod and engine (`mods/revive`, from
+https://github.com/dmazlum/herdr-revive, with Sprig additions for Crush and
+Aurora) are MIT License, Copyright (c) 2026 Devrim Mazlum. The license is
+included at `defaults/mods/revive/LICENSE`.
