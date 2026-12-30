@@ -151,7 +151,21 @@ test('help button stays discoverable in compact mode and uses an effective hint'
   }
 });
 
- test('sidebar footer keeps Keys centered and adds a right-justified Settings gear', async () => {
+test('Keys button opens the new key guide when legacy help is the only bound key', async () => {
+  const {mod, world, calls} = await setup();
+  world.keys = [
+    {section: 'layout:rowan-terminal', keys: 'ctrl-space ?', action: 'mod.open:rowan-help'},
+  ];
+  const find = (node, id) => node?.idValue === id ? node : node?.items?.map(x => find(x, id)).find(Boolean);
+  const root = mod.render({spawn: fn => fn()});
+  const button = find(root, 'sidebar-help-button');
+  assert.equal(button.hint, 'Keybinds');
+  button.click();
+  assert.equal(calls.at(-1).name, 'app.help');
+  assert.notEqual(calls.at(-1).name, 'mod.open');
+});
+
+test('sidebar footer keeps Keys centered and adds a right-justified Settings gear', async () => {
   const {mod, world, values, calls} = await setup();
   const find = (node, id) => node?.idValue === id ? node : node?.items?.map(x => find(x, id)).find(Boolean);
   for (const compact of [false, true]) {

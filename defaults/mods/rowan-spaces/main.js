@@ -989,8 +989,7 @@ export default class Spaces extends View {
     const bindings = keys().filter(k => k.section === "global" || k.section === "terminal" ||
       (layoutName && k.section === `layout:${layoutName}`));
     const priority = s => s === "terminal" ? 2 : s.startsWith("layout:") ? 1 : 0;
-    const legacyHelp = bindings.some(k => k.action === "mod.open:rowan-help");
-    const help = bindings.find(k => k.action === (legacyHelp ? "mod.open:rowan-help" : "app.help") &&
+    const help = bindings.find(k => k.action === "app.help" &&
       !bindings.some(other => other.keys === k.keys && priority(other.section) > priority(k.section)));
     const helpHint = help ? `Keybinds (${help.keys})` : "Keybinds";
     return v_flex().size_full().min_h(0).pt(12).bg(t.chrome).text_size(this.metrics.fontSize).child(tabs)
@@ -1002,7 +1001,7 @@ export default class Spaces extends View {
         .children(this.grouped(t, compact, rows, inventory)))
       .when(shared("rowan.sidebar.footer") !== false, e => e
         .child(h_flex().id("sidebar-help").relative().h(this.metrics.rowHeight + 4).flex_none().items_center().justify_center()
-          .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => legacyHelp ? run("mod.open", {name: "rowan-help"}) : run("app.help")))
+          .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => run("app.help")))
           .child(div().id("sidebar-settings-button").absolute().right(6).top(0).bottom(0).flex().items_center().px(3).cursor_pointer()
             .text_color(t.muted).hover(e => e.text_color(t.foreground).bg(t.hover))
             .tooltip("Settings").on_click(() => run("app.settings"))
