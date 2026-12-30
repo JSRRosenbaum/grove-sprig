@@ -3465,6 +3465,109 @@ impl AppWindow {
         self.kill(doomed, cx);
     }
 
+    /// Captures the workspace and its live terminals before the close kills them.
+    fn archive_entry(&self, space: &crate::model::Space, addresses: &[String]) -> Value {
+        let home = home();
+        let all_addrs: Vec<String> = space.tabs.iter().flat_map(|tab| model::addresses(&tab.root)).collect();
+        let branch = space.active_tab()
+            .and_then(|tab| tab.focused_pane())
+            .and_then(|pane| self.model.address_of(&pane))
+            .and_then(|addr| self.model.folder_info.get(&addr))
+            .and_then(|info| info.branch.clone());
+        let mut pane_meta = HashMap::new();
+        let tabs: Vec<Value> = space.tabs.iter().enumerate().map(|(index, tab)| {
+            let panes: Vec<Value> = tab.root.panes().into_iter().map(|pane| {
+                let terminal = pane.terminal().map(str::to_owned);
+                let addr = terminal.as_deref();
+                let live = addr.and_then(|addr| self.live.get(addr));
+                let record = json!({
+                    "pane": pane.id,
+                    "terminal": terminal,
+                    "pane_name": pane.title,
+                    "title": live.and_then(|r| r.get("title")).cloned().unwrap_or(Value::Null),
+                    "name": live.and_then(|r| r.get("name")).cloned().unwrap_or(Value::Null),
+                    "cwd": addr.and_then(|addr| self.cwds.get(addr)),
+                    "branch": addr.and_then(|addr| self.model.folder_info.get(addr)).and_then(|info| info.branch.clone()),
+                    "status": addr.and_then(|addr| self.model.status(addr)),
+                    "agent": addr.and_then(|addr| self.model.agents.get(addr)).and_then(|agent| agent.app.clone()),
+                    "state": live.and_then(|r| r.get("state")).cloned().unwrap_or(Value::Null),
+                });
+                if let Some(addr) = addr { pane_meta.insert(addr.to_owned(), record.clone()); }
+                record
+            }).collect();
+            json!({
+                "id": tab.id,
+                "index": index + 1,
+                "name": Model::tab_name(space, tab),
+                "named": !tab.name.is_empty(),
+                "active": space.active.as_deref() == Some(tab.id.as_str()),
+                "settled": tab.settled.is_some(),
+                "panes": panes,
+            })
+        }).collect();
+        let mut terminals = Vec::new();
+        let mut seen = HashSet::new();
+        for addr in all_addrs.iter().chain(addresses.iter()) {
+            if !seen.insert(addr.clone()) { continue; }
+            let live = self.live.get(addr);
+            let mut record = pane_meta.get(addr).cloned().unwrap_or_else(|| json!({
+                "terminal": addr,
+                "cwd": self.cwds.get(addr),
+                "branch": self.model.folder_info.get(addr).and_then(|info| info.branch.clone()),
+                "status": self.model.status(addr),
+                "agent": self.model.agents.get(addr).and_then(|agent| agent.app.clone()),
+            }));
+            if let Some(obj) = record.as_object_mut() {
+                for key in ["title", "name", "state", "parent"] {
+                    if let Some(value) = live.and_then(|r| r.get(key)) && !obj.contains_key(key) {
+                        obj.insert(key.to_owned(), value.clone());
+                    }
+                }
+                obj.insert("program".into(), self.program(addr));
+                obj.entry("output".to_owned()).or_insert(Value::Null);
+            }
+            terminals.push(record);
+        }
+        crate::archive::entry(json!({
+            "id": space.id,
+            "name": self.model.space_name(space, &home),
+            "named": !space.name.is_empty(),
+            "folder": space.folder,
+            "machine": space.machine,
+            "branch": branch,
+            "status": self.model.rollup(&all_addrs),
+            "tabs": tabs,
+        }), Value::Array(terminals))
+    }
+
+    /// Reads each terminal's screen while it is still alive, persists the
+    /// archive, and only then lets the normal close path terminate it.
+    fn archive_and_close(&mut self, mut entry: Value, addresses: Vec<String>, cx: &mut Context<Self>) {
+        self.closing_terminals.extend(addresses.iter().cloned().map(|addr| (addr, false)));
+        let core = self.core.clone();
+        let app_dir = mods::app_dir();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().spawn(async move {
+                if let Some(terminals) = entry.get_mut("terminals").and_then(Value::as_array_mut) {
+                    for terminal in terminals {
+                        let Some(addr) = terminal.get("terminal").and_then(Value::as_str).map(str::to_owned) else { continue };
+                        match core.call_timeout("terminal.read", json!({"terminal": addr, "lines": crate::archive::LINES}), Duration::from_secs(4)) {
+                            Ok(read) => {
+                                if let Some(text) = read.get("text") { terminal["output"] = text.clone(); }
+                                if let Some(complete) = read.get("complete") { terminal["readComplete"] = complete.clone(); }
+                            }
+                            Err(error) => { terminal["outputError"] = json!(format!("{error:#}")); }
+                        }
+                    }
+                }
+                if let Err(error) = crate::archive::write(&app_dir, &entry) {
+                    tracing::error!("could not write workspace archive: {error}");
+                }
+            }).await;
+            let _ = this.update(cx, |this, cx| this.kill(addresses, cx));
+        }).detach();
+    }
+
     fn kill(&mut self, addresses: Vec<String>, cx: &mut Context<Self>) {
         self.closing_terminals.extend(addresses.iter().cloned().map(|a| (a, false)));
         // Off the UI thread: a kill waits for the program to go, and for slow machines.
@@ -3791,8 +3894,12 @@ impl AppWindow {
                     self.confirm("Close space?", &detail, "space.close", json!({ "id": id, "confirmed": true }), window, cx);
                     return;
                 }
-                let addrs = self.model.remove_space(&id);
-                self.close_terminals(addrs, cx);
+                let addrs: Vec<String> = p.tabs.iter().flat_map(|c| model::addresses(&c.root)).collect();
+                let legacy = |address: &str| legacy_terminal_core(address, &self.core.hello, &self.documents);
+                let doomed = kill_targets(addrs, &self.model, &self.live, legacy);
+                let entry = self.archive_entry(p, &doomed);
+                self.model.remove_space(&id);
+                self.archive_and_close(entry, doomed, cx);
             }
             "space.rename" => {
                 let Some(id) = Self::owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to rename") };

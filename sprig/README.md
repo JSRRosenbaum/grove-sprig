@@ -83,6 +83,11 @@ available in the [upstream repository](https://github.com/kyle-avrett/herdr-squa
   per space. Files previews and Changes diffs are read-only; there is no commit-entry row.
 - Hover a terminal header to reveal split-right, split-down, zoom, and close buttons.
 - The sidebar search button opens the picker; Escape dismisses it.
+- Closing a workspace archives its tabs, agent sessions and captured terminal
+  output. Open **Workspace archive** from the key guide (imported legacy profiles
+  bind it to `prefix+/`; the shipped profile uses `Ctrl+Shift+A`), search by
+  name, folder, session, agent or output text, inspect a session, or reopen the
+  workspace on its original machine and folder.
 - Pane context menus have one square frame, including on Herdr 0.1.7.
 
 Settings, the command palette, confirmation dialogs, notifications, and terminal programs'

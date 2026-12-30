@@ -11,7 +11,8 @@ export function effective(bindings, layout) {
 }
 export function label(action) {
   const known = {"mod.open:rowan-navigate":"Navigate", "mod.open:rowan-goto":"Go to terminal or agent",
-    "mod.open:rowan-help":"Keybinds", "legacy.prefix_cancel":"Cancel prefix",
+    "mod.open:rowan-help":"Keybinds", "mod.open:rowan-archive":"Search workspace archive",
+    "legacy.prefix_cancel":"Cancel prefix",
     "rowan-navigate.workspace-up":"Previous workspace preview", "rowan-navigate.workspace-down":"Next workspace preview",
     "rowan-navigate.pane-left":"Focus pane left", "rowan-navigate.pane-right":"Focus pane right",
     "rowan-navigate.pane-up":"Focus pane up", "rowan-navigate.pane-down":"Focus pane down"};

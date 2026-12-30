@@ -27,14 +27,30 @@ unmapped, while `edit_scrollback` remains as `terminal.edit_scrollback`.
 `sprig/upstreams.json` now pins the frontend to upstream Herdr app `0.1.21`
 (`4e6c8b3`) and the paired core to stock upstream `herdr-core 0.1.23`
 (`d214843`), with no Sprig patches. `scripts/prepare-sprig-core.py` materializes
-that stock checkout directly. The last qualified release package remains the
-0.1.17-core build until a new package is rebuilt.
+that stock checkout directly. The paired core is now built from that stock
+0.1.23 checkout for Linux and Windows; upstream `compat` and `m0` protocol/API
+tests passed, and the app/core protocol floor remains `0.1.11`.
 
 The old Herdr annotation/review/scifi plugin stack is removed: no
 `plugin_runtimes/annotate` or `plugin_runtimes/review`, no annotation bridge,
 and no scifi panel. Old `annotate.*` and `herdr-scifi-grid` entries in legacy
 key profiles are accepted but ignored; OMP provides annotation directly. Custom
 shell/pane commands and Worktrunk/Workthreads dispatch remain.
+
+## Workspace archive and settings — 2026-12-29
+
+Closing a workspace now writes a durable JSON archive under
+`~/.config/herdr-app/data/archives/` before its terminals are terminated. Each
+archive keeps the workspace name, machine, folder, tabs, pane layout, live
+terminal/agent metadata, and up to 400 lines of captured output per terminal.
+`Ctrl+Shift+A` (or **Workspace archive** in the key guide) opens a searchable
+overlay across workspace names, folders, agent/session titles and captured
+output; a result can be inspected or reopened on its original machine/folder.
+The archive is local to this app home and survives restarts.
+
+Settings → Sprig now also controls the default agent view (grouped by space or
+priority) and whether the Agents panel starts expanded, alongside sidebar text
+size, footer visibility, offline tone and agent details.
 
 ## Sprig settings, sidebar and rosenbaum.cv themes — 2026-12-29
 

@@ -640,6 +640,10 @@ test("Sprig settings control sidebar and agent display flags", () => {
     expect(sprigShared["rowan.sidebar.offlineDim"]).toBe(false);
     control(tree, "st-sprig-agent-details")?.click?.(null, cx);
     expect(sprigShared["rowan.agents.details"]).toBe(false);
+    control(tree, "st-sprig-agent-sort-Priority")?.click?.(null, cx);
+    expect(sprigShared["agents.sort"]).toBe("priority");
+    control(tree, "st-sprig-agents-expanded")?.click?.(null, cx);
+    expect(sprigShared["rowan.agents.collapsed"]).toBe(false);
   } finally {
     record = false;
   }

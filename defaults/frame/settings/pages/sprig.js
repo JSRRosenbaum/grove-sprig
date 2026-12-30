@@ -13,6 +13,8 @@ export const sprigPage = {
     const footer = shared("rowan.sidebar.footer") !== false;
     const dimOffline = shared("rowan.sidebar.offlineDim") !== false;
     const agentDetails = shared("rowan.agents.details") !== false;
+    const agentSort = shared("agents.sort") === "priority" ? "priority" : "grouped";
+    const agentsExpanded = shared("rowan.agents.collapsed") === false;
     return v_flex().w_full().gap(26)
       .child(this.group(t, "Sidebar", [
         this.row(
@@ -34,6 +36,14 @@ export const sprigPage = {
         })),
       ], "Sprig sidebar display options."))
       .child(this.group(t, "Agents", [
+        this.row(t, "Agent view", "Group agents by workspace, or list the most urgent and recently active first.", this.segmented(t, "st-sprig-agent-sort", [["grouped", "Grouped by space"], ["priority", "Priority"]], agentSort, (value, cx) => {
+          setShared("agents.sort", value);
+          cx.notify();
+        })),
+        this.row(t, "Open Agents panel expanded", "Expand the Agents list by default instead of starting with its header only.", this.toggle(t, "st-sprig-agents-expanded", agentsExpanded, () => {
+          setShared("rowan.agents.collapsed", agentsExpanded);
+          cx.notify();
+        })),
         this.row(t, "Show agent details", "Show model, context and cache details beneath rows for spaces with more than one agent.", this.toggle(t, "st-sprig-agent-details", agentDetails, () => {
           setShared("rowan.agents.details", !agentDetails);
           cx.notify();

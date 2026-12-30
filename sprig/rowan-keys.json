@@ -8,6 +8,7 @@
   "remove_worktree": "",
   "rename_workspace": "prefix+shift+w",
   "close_workspace": "prefix+shift+d",
+  "workspace_archive": "prefix+slash",
   "workspace_picker": "prefix+w",
   "goto": "prefix+g",
   "navigate_workspace_up": "up",

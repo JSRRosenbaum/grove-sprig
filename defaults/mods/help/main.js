@@ -29,6 +29,7 @@ export function describe(action) {
     "app.settings": ["window", "Open settings"],
     "window.close": ["window", "Detach this window"],
     "mod.open:rowan-picker": ["workspaces", "Choose workspace"],
+    "mod.open:rowan-archive": ["workspaces", "Search workspace archive"],
     "rowan-spaces.prefix-cancel": ["window", "Cancel prefix"],
   };
   if (labels[unwrapped]) return labels[unwrapped];

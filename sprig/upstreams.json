@@ -33,7 +33,7 @@
   "qualified_build": {
     "rust": "1.95.0",
     "zig": "0.16.0",
-    "core": "0.1.17"
+    "core": "0.1.23"
   },
   "latest_observed": {
     "checked_on": "2026-12-29",

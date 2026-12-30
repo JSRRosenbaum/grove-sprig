@@ -84,8 +84,12 @@ run on their source machine; a sleeping laptop or closed frontend does not stop
 the remote work while that machine and its core remain running.
 
 **Closing a frontend leaves terminals running. Closing a pane or tab ends its
-terminals.** After a host reboot or core crash, kept terminals can recover as
-fresh shells; they do not magically resume the old processes.
+terminals.** Closing a workspace saves its tabs, agent sessions and captured
+terminal output to a searchable archive (`Ctrl+Shift+A` in the shipped profile,
+or **Workspace archive** in the key guide; imported legacy profiles use
+`prefix+/`) before its terminals are ended. After a host reboot or core
+crash, kept terminals can recover as fresh shells; they do not magically resume
+the old processes.
 
 ## Get Sprig
 
@@ -103,8 +107,8 @@ manifests.
 1. Extract to a **new, versioned directory**, preserving the working installation.
 2. Verify the archive against the release's `SHA256SUMS`; run
    `python Verify-Package.py` inside the extracted package (`python3` on Linux).
-3. Follow **`INSTALL-LAPPY.md`** in the Windows ZIP or **`INSTALL.md`** in the
-   Linux archive. They cover the paired core path, native tools, profile import,
+3. Follow **`INSTALL.md`** in the extracted archive. It covers the paired core
+   path, native tools, profile import,
    launcher updates and rollback. On Windows, update taskbar pins as well as
    Start menu shortcuts, and install as the desktop user.
 4. Update the **frontend and its matching customization bundle together**.

@@ -73,6 +73,7 @@ command = "annotate.open"
         self.assertEqual(keys['ctrl-b o'], 'mod.open:rowan-help')
         self.assertEqual(keys['ctrl-b shift-k'], 'rowan-spaces.active:space.close')
         self.assertNotIn('ctrl-b shift-k', [k for k, v in keys.items() if v == 'rowan-spaces.active:pane.swap:up'])
+        self.assertEqual(keys['ctrl-b /'], 'mod.open:rowan-archive')
     def test_ash_tmux_style_overrides_and_ui(self):
         sections, metadata = self.compile('''[keys]
 prefix = "ctrl+space"

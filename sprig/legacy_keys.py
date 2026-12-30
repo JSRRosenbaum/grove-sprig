@@ -19,6 +19,7 @@ ACTIONS = {
     'remove_worktree': 'rowan-spaces.worktree-remove',
     'rename_workspace': 'rowan-spaces.active:space.rename',
     'close_workspace': 'rowan-spaces.active:space.close',
+    'workspace_archive': 'mod.open:rowan-archive',
     'workspace_picker': 'mod.open:rowan-navigate', 'goto': 'mod.open:rowan-goto',
     'detach': 'window.close', 'reload_config': 'app.reload',
     'open_notification_target': 'notification.open_target',
@@ -47,7 +48,7 @@ NAV = {f'navigate_{name}': 'rowan-navigate.' + name.replace('_', '-') for name i
 INDEXED = {'focus_agent': 'agents', 'switch_tab': 'tabs', 'switch_workspace': 'workspaces'}
 # This order is the source registry order, not TOML or JSON object order.
 ORDER = ('help settings new_workspace new_worktree open_worktree remove_worktree rename_workspace '
-         'close_workspace workspace_picker goto detach reload_config open_notification_target previous_herd '
+         'close_workspace workspace_archive workspace_picker goto detach reload_config open_notification_target previous_herd '
          'next_herd previous_workspace next_workspace previous_agent next_agent focus_agent remote_image_paste '
          'new_tab rename_tab previous_tab next_tab move_tab_previous move_tab_next switch_tab switch_workspace '
          'close_tab rename_pane edit_scrollback clear_pane copy_mode focus_pane_left focus_pane_down '
