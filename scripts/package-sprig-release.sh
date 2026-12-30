@@ -219,7 +219,9 @@ cat > "$out/BUILD_INFO.json" <<EOF
 EOF
 if [ -n "$notes" ]; then
   [ -f "$notes" ] || { echo "missing notes file: $notes" >&2; exit 1; }
-  cp "$notes" "$out/RELEASE_NOTES.md"
+  if [ "$(realpath "$notes")" != "$(realpath -m "$out/RELEASE_NOTES.md")" ]; then
+    cp "$notes" "$out/RELEASE_NOTES.md"
+  fi
 else
   cat > "$out/RELEASE_NOTES.md" <<EOF
 # Sprig $version — $short
