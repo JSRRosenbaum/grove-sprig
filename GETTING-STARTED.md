@@ -75,13 +75,16 @@ open the searchable key guide. The guide reflects the effective bindings for
 the focused machine/profile, so it is the source of truth rather than a
 memorized shortcut list.
 
-The shipped profile is prefix-free: `Ctrl+1…9` selects a workspace,
-`Alt+1…9` a tab, `Alt+Up/Down` moves between workspaces, `Alt+Left/Right`
-switches tabs, `Alt+H/J/K/L` focuses a pane, `Alt+Enter` / `Alt+Shift+Enter`
-splits down/right, `Alt+Esc` closes a pane, `Ctrl+Alt+Arrow` focuses panes
-across the layout, `Alt+Shift+Up/Down` navigates agents, and `Ctrl+Shift+A`
-opens the workspace archive. If you imported a legacy profile, expect its
-prefix and custom commands; type `/` in the key guide to filter the bindings.
+The shipped profile is Rowan's selected `Ctrl+Space` profile: `Ctrl+Space`
+then `c`, `r`, `k` creates, renames or closes a tab; `v` or `h` splits right
+or down; `Alt+Arrow` focuses a pane; `Shift+C`, `Shift+R`, `Shift+K` manages
+workspaces; `Shift+S` opens Settings; `d` detaches the window; and `Escape`
+cancels. `Ctrl+Space` then `/` opens the workspace archive and `Ctrl+Space`
+then `i` copies a pane reference. Direct bindings include `Alt+1…9` for tabs,
+`Alt+Left/Right` for previous/next tab, `Alt+Shift+Left/Right` to move a tab,
+`Ctrl+Alt+Up/Down` for workspaces, and `Ctrl+Alt+Left/Right` for herds. If you
+imported a legacy profile, expect its prefix and custom commands; type `/` in
+the key guide to filter the bindings.
 
 Useful things to try:
 

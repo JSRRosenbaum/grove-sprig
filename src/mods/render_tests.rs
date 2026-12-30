@@ -113,7 +113,12 @@ fn mod_clipboard_shortcuts_follow_focus_and_reload(cx: &mut TestAppContext) {
     }
     let install = |keys: &str, app: &mut App| crate::keys::install(crate::keys::parse(keys, app).unwrap(), app);
     cx.update(herdr_shell::init);
-    cx.update(|app| install(crate::keys::DEFAULTS, app));
+    let base = if cfg!(target_os = "macos") {
+        "{}"
+    } else {
+        r#"{"terminal":{"ctrl-shift-c":"terminal.copy","ctrl-shift-v":"terminal.paste","ctrl-insert":"terminal.copy","shift-insert":"terminal.paste"}}"#
+    };
+    cx.update(|app| install(base, app));
     let text = cx.new(|cx| TextViewState::markdown("selected", cx));
     let plain = cx.update(|app| app.focus_handle());
     let mut field = None;
@@ -1874,7 +1879,6 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
         layouts.insert(path.file_stem().unwrap().to_str().unwrap().to_owned());
     }
     assert_eq!(layouts, crate::window::shipped_layouts().into_iter().map(str::to_owned).collect());
-    let mod_commands = ["ribbon.next"];
     for text in [
         include_str!("../../defaults/keys.json"),
         include_str!("../../defaults/keys.macos.json"),
@@ -1899,7 +1903,7 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
                     action == "terminal"
                         || action.starts_with("send:")
                         || crate::commands::COMMANDS.iter().any(|c| c.name == name)
-                        || (mod_commands.contains(&name) && mods.contains(name.split('.').next().unwrap())),
+                        || mods.contains(name.split('.').next().unwrap()),
                     "unknown shipped key action {action}"
                 );
             }

@@ -6,14 +6,15 @@ Canonical source: https://github.com/JSRRosenbaum/grove-sprig (`main`).
 
 A window launched from an agent/tool session or named service inherits that
 session's lifetime: when the session ends the app can receive `SIGHUP` and
-close. `defaults/keys.json` now ships Rowan's selected prefix-free key profile
-(`Alt+1…9` tabs, `Ctrl+1…9` spaces, `Alt+Left/Right` tabs, `Alt+Up/Down`
-spaces, `Alt+H/J/K/L` panes, `Alt+Enter`/`Alt+Shift+Enter` splits,
-`Alt+Esc` pane close, `Ctrl+Alt+Arrow` pane focus, `Alt+Shift+Up/Down` agents,
-plus `Ctrl+Shift+A` archive and `Ctrl+Shift+I` pane reference). On first launch,
-existing `keys.json` and `legacy-keys.json` are backed up (`*.before-key-profile-*`)
-and replaced once with the shipped profile so it is active immediately; after
-that one-time migration, personal edits are preserved.
+close. `defaults/keys.json` now ships Rowan's selected `Ctrl+Space` legacy key
+profile (`layout:rowan-terminal`, including `ctrl-space /` archive and
+`ctrl-space i` pane reference, with direct `Alt+1…9` tabs, `Alt+Left/Right`
+tab switching, `Ctrl+Alt+Up/Down` workspaces and `Ctrl+Alt+Left/Right` herds).
+An earlier one-time replacement with a prefix-free profile was wrong: it was
+removed, Lappy's original `keys.json` and `legacy-keys.json` were restored from
+the backups made by that migration, and an untouched file matching the
+superseded shipped profile upgrades to the corrected defaults instead. Existing
+personal key files and `legacy-keys.json` overlays are otherwise never replaced.
 
 Bare window launches from OMP/tool sessions (`OMP_BASH_SESSION`,
 `OMP_DAEMON_RESUME`, `PI_TOOL_CALL_ID`, `OMPCODE`) now refuse with a clear
@@ -64,7 +65,7 @@ Closing a workspace now writes a durable JSON archive under
 `~/.config/herdr-app/data/archives/` before its terminals are terminated. Each
 archive keeps the workspace name, machine, folder, tabs, pane layout, live
 terminal/agent metadata, and up to 400 lines of captured output per terminal.
-`Ctrl+Shift+A` (or **Workspace archive** in the key guide) opens a searchable
+`Ctrl+Space` then `/` (or **Workspace archive** in the key guide) opens a searchable
 overlay across workspace names, folders, agent/session titles and captured
 output; a result can be inspected or reopened on its original machine/folder.
 The archive is local to this app home and survives restarts.

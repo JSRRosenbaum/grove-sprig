@@ -10467,6 +10467,9 @@ export default class Probe extends View {
             });
         }
         let (left, right) = if cfg!(target_os = "macos") { ("cmd-alt-left", "cmd-alt-right") } else { ("alt-h", "alt-l") };
+        let keys = format!(r#"{{"global":{{"{left}":"pane.go:left","{right}":"pane.go:right"}}}}"#);
+        let bindings = cx.read(|app| crate::keys::parse(&keys, app)).unwrap();
+        cx.update(|_, app| crate::keys::install(bindings, app));
         cx.simulate_keystrokes(left);
         cx.update(|window, cx| window.draw(cx).clear(cx));
         view.update_in(cx, |this, window, cx| {

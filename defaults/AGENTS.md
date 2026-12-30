@@ -719,12 +719,11 @@ the build doesn't do.
 
 ## Keys: `keys.json`
 
-On the first launch of this build, an existing `keys.json` and
-`legacy-keys.json` are backed up beside them as
-`*.before-key-profile-<timestamp>` and replaced once with the shipped key
-profile, so the selected bindings are active immediately. After that one-time
-migration, edits—even whitespace—are preserved; later default shortcuts must be
-added by hand.
+The shipped `keys.json` carries Rowan's selected `Ctrl+Space` profile in
+`layout:rowan-terminal` (including `Ctrl+Space` then `/` for the workspace
+archive and `Ctrl+Space` then `i` for a pane reference). Existing personal
+`keys.json` and `legacy-keys.json` overlays are preserved on update; later
+default shortcuts must be added by hand.
 
 ```json
 {

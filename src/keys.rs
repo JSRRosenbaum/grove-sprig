@@ -82,9 +82,8 @@ pub fn listing_for(machine: Option<&str>, legacy: bool) -> Vec<(String, String, 
 /// The reserved shortcut that restores the default layout and keys.
 pub const ESCAPE_HATCH: &str = "ctrl-alt-shift-escape";
 
-/// The shipped keys: prefix-free; plain ctrl+letter always stays with the
-/// program. Herdr uses ctrl+shift (defaults/keys.json), or cmd on macOS
-/// (defaults/keys.macos.json, with Mac terminal editing keys).
+/// The shipped keys: Rowan's selected Ctrl+Space legacy key profile
+/// (defaults/keys.json), with a prefix-free macOS profile.
 #[cfg(not(target_os = "macos"))]
 pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
 #[cfg(target_os = "macos")]
@@ -98,6 +97,7 @@ const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.5-keys.json"),
     include_str!("keys/shipped/v0.1.12-keys.json"),
     include_str!("keys/shipped/v0.1.21-keys.json"),
+    include_str!("keys/shipped/sprig-4f0febe-keys.json"),
 ];
 #[cfg(any(target_os = "macos", test))]
 const SHIPPED_MACOS_KEYS: &[&str] = &[
@@ -291,7 +291,6 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
     #[cfg(target_os = "macos")]
     let originals = SHIPPED_MACOS_KEYS;
     let keys_path = path();
-    force_selected_key_profile(&keys_path)?;
     let mut text = load_text(&keys_path, DEFAULTS, originals)?;
     let tui_marker = keys_path.parent().unwrap_or_else(|| std::path::Path::new(".")).join(TUI_KEYS_MARKER);
     if !tui_marker.exists() {
@@ -322,7 +321,6 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
     Ok(bindings)
 }
 
-const FORCED_KEY_PROFILE_MARKER: &str = ".key-profile-selected-2026-12-30";
 const TUI_KEYS_MARKER: &str = ".tui-layout-keys-20261230";
 
 /// Merge bindings from one shipped section into a personal key file without
@@ -349,35 +347,6 @@ fn merge_missing_section(text: &str, defaults: &str, section: &str) -> Result<Op
     let mut merged = serde_json::to_string_pretty(&current).map_err(|e| e.to_string())?;
     merged.push('\n');
     Ok(Some(merged))
-}
-
-/// One-time migration for the selected prefix-free key profile. Existing
-/// personal keys and legacy key metadata are backed up, then replaced so the
-/// new shipped profile is actually active; after the marker exists, personal
-/// edits are preserved normally.
-fn force_selected_key_profile(path: &std::path::Path) -> Result<(), String> {
-    let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-    let marker = dir.join(FORCED_KEY_PROFILE_MARKER);
-    if marker.exists() {
-        return Ok(());
-    }
-    match std::fs::read(path) {
-        Ok(existing) if existing != DEFAULTS.as_bytes() => {
-            let backup = crate::window::aside(path, "before-key-profile");
-            std::fs::write(&backup, &existing).map_err(|e| e.to_string())?;
-        }
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string()),
-    }
-    let legacy = dir.join("legacy-keys.json");
-    if legacy.exists() {
-        let backup = crate::window::aside(&legacy, "before-key-profile");
-        std::fs::rename(&legacy, &backup).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(path, DEFAULTS).map_err(|e| e.to_string())?;
-    std::fs::write(&marker, "selected-key-profile\n").map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Result<String, String> {
@@ -676,37 +645,6 @@ mod tests {
     }
 
     #[test]
-    fn selected_key_profile_is_clobbered_once_with_backups() {
-        let dir = std::env::temp_dir().join(format!("herdr-keys-profile-migration-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let keys = dir.join("keys.json");
-        let legacy = dir.join("legacy-keys.json");
-        std::fs::write(&keys, r#"{"global":{"alt-1":"space.select:1"}}"#).unwrap();
-        std::fs::write(&legacy, r#"{"bindings":{}}"#).unwrap();
-
-        super::force_selected_key_profile(&keys).unwrap();
-        assert_eq!(std::fs::read_to_string(&keys).unwrap(), super::DEFAULTS);
-        assert!(dir.join(super::FORCED_KEY_PROFILE_MARKER).is_file());
-        assert!(!legacy.exists(), "legacy key overlay would shadow the selected profile");
-        let backups = || std::fs::read_dir(&dir).unwrap().filter_map(|entry| entry.ok())
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.contains(".before-key-profile-")).collect::<Vec<_>>();
-        let names = backups();
-        assert!(names.iter().any(|name| name.starts_with("keys.json.before-key-profile-")), "{names:?}");
-        assert!(names.iter().any(|name| name.starts_with("legacy-keys.json.before-key-profile-")), "{names:?}");
-        let backup = dir.join(names.iter().find(|name| name.starts_with("keys.json.before-key-profile-")).unwrap());
-        assert_eq!(std::fs::read_to_string(backup).unwrap(), r#"{"global":{"alt-1":"space.select:1"}}"#);
-
-        // Once the migration marker exists, a later personal edit is not clobbered.
-        let edited = r#"{"global":{"f6":"app.settings"}}"#;
-        std::fs::write(&keys, edited).unwrap();
-        super::force_selected_key_profile(&keys).unwrap();
-        assert_eq!(std::fs::read_to_string(&keys).unwrap(), edited);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn tui_layout_keys_merge_without_overwriting_personal_bindings() {
         let defaults = r#"{"layout:tui":{"ctrl-b":"mod.open:tui","f6":"app.settings"},"global":{"f6":"app.help"}}"#;
         assert_eq!(super::merge_missing_section(r#"{"global":{"ctrl-x":"app.help"}}"#, defaults, "layout:tui").unwrap().unwrap(), "{\n  \"global\": {\n    \"ctrl-x\": \"app.help\"\n  },\n  \"layout:tui\": {\n    \"ctrl-b\": \"mod.open:tui\",\n    \"f6\": \"app.settings\"\n  }\n}\n");
@@ -759,12 +697,9 @@ mod tests {
     fn linux_help_binding_matches_shifted_slash(cx: &mut gpui::TestAppContext) {
         // Linux reports Ctrl+Shift+/ as Ctrl+? without the Shift modifier.
         let event = gpui::Keystroke::parse("ctrl-?").unwrap();
-        let defaults: serde_json::Value = serde_json::from_str(super::DEFAULTS).unwrap();
-        let help = defaults["global"].as_object().unwrap().iter()
-            .filter(|(_, action)| action.as_str() == Some("app.help"))
-            .map(|(keys, action)| (keys.clone(), action.clone()))
-            .collect::<serde_json::Map<_, _>>();
-        let bindings = cx.read(|cx| super::parse(&serde_json::json!({ "global": help }).to_string(), cx)).unwrap();
+        let bindings = cx.read(|cx| super::parse(
+            r#"{"global":{"ctrl-?":"app.help","ctrl-shift-/":"app.help"}}"#, cx,
+        )).unwrap();
         assert!(bindings.iter().any(|binding| binding.match_keystrokes(&[event.clone()]) == Some(false)));
     }
 
@@ -845,6 +780,12 @@ mod tests {
         for keys in [include_str!("../defaults/keys.json"), include_str!("../defaults/keys.macos.json")] {
             assert_eq!(cx.read(|cx| super::parse(keys, cx)).err(), None);
         }
+        let defaults = include_str!("../defaults/keys.json");
+        assert!(defaults.contains("\"layout:rowan-terminal\""));
+        assert!(defaults.contains("\"ctrl-space shift-s\": \"app.settings\""));
+        assert!(defaults.contains("\"ctrl-space /\": \"mod.open:rowan-archive\""));
+        assert!(defaults.contains("\"ctrl-space i\": \"pane.copy_ref\""));
+        assert!(!defaults.contains("\"ctrl-shift-a\""));
     }
 
     #[gpui::test]

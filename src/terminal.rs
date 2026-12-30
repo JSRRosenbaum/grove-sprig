@@ -4451,7 +4451,12 @@ mod tests {
         }
 
         cx.update(gpui_base::init);
-        let bindings = cx.read(|app| crate::keys::parse(crate::keys::DEFAULTS, app)).expect("shipped keys parse");
+        let base = if cfg!(target_os = "macos") {
+            "{}"
+        } else {
+            r#"{"terminal":{"ctrl-shift-c":"terminal.copy","ctrl-shift-v":"terminal.paste","ctrl-insert":"terminal.copy","shift-insert":"terminal.paste"}}"#
+        };
+        let bindings = cx.read(|app| crate::keys::parse(base, app)).expect("clipboard key fixture parses");
         cx.update(|app| crate::keys::install(bindings, app));
         let (root, cx) = cx.add_window_view(|_, cx| {
             Root(cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 6), cx)))
@@ -4730,7 +4735,9 @@ mod tests {
         }
 
         cx.update(gpui_base::init);
-        let bindings = cx.read(|app| crate::keys::parse(crate::keys::DEFAULTS, app)).expect("shipped keys parse");
+        let find_key = if cfg!(target_os = "macos") { "cmd-f" } else { "ctrl-shift-f" };
+        let keys = serde_json::json!({"terminal": {find_key: "terminal.search"}}).to_string();
+        let bindings = cx.read(|app| crate::keys::parse(&keys, app)).expect("find key fixture parses");
         cx.update(|app| crate::keys::install(bindings, app));
         let (root, cx) = cx.add_window_view(|_, cx| {
             Root(cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 6), cx)))

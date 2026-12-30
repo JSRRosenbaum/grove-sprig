@@ -86,9 +86,9 @@ the remote work while that machine and its core remain running.
 
 **Closing a frontend leaves terminals running. Closing a pane or tab ends its
 terminals.** Closing a workspace saves its tabs, agent sessions and captured
-terminal output to a searchable archive (`Ctrl+Shift+A` in the shipped profile,
-or **Workspace archive** in the key guide; imported legacy profiles use
-`prefix+/`) before its terminals are ended. After a host reboot or core
+terminal output to a searchable archive (`Ctrl+Space` then `/` in the shipped
+profile, or **Workspace archive** in the key guide; imported legacy profiles
+use `prefix+/`) before its terminals are ended. After a host reboot or core
 crash, kept terminals can recover as fresh shells; they do not magically resume
 the old processes.
 
@@ -106,8 +106,8 @@ detail visibility live in one place.*
 ![Workspace archive overlay searching closed workspaces with folder, session and agent details](docs/images/sprig-archive.png)
 
 *Closing a workspace saves its tabs, sessions and captured terminal output to a
-searchable archive. Press `Ctrl+Shift+A` in the shipped profile, or open it from
-the key guide in an imported legacy profile.*
+searchable archive. Press `Ctrl+Space` then `/` in the shipped profile, or
+open it from the key guide in an imported legacy profile.*
 
 ### Agents
 
