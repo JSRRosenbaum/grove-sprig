@@ -29,4 +29,5 @@ update-desktop-database "$data/applications" 2>/dev/null || true
 # so a fresh install shows an empty page in the taskbar.
 command -v dbus-send >/dev/null 2>&1 &&
   dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
-echo "Installed herdr-app. Quit and reopen Herdr to use the new build."
+echo "Installed herdr-app. Quit and reopen Herdr from the desktop launcher to use the new build."
+echo "Existing terminals keep running; do not launch the frontend from an agent session or service, which would close it when that session ends."

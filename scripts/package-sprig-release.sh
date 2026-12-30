@@ -82,8 +82,10 @@ bundled \`bin/herdr-core\` is the previously qualified companion core.
 3. Point the launcher at this archive's absolute \`bin/herdr-app\` path, or
    copy it into a new versioned \`~/.local/share/herdr-app-builds/sprig-$short/\`
    directory and repoint \`~/.local/bin/herdr-app\`.
-4. Reopen only the Sprig frontend. Existing terminals and agents live in
-   herdr-core and are not restarted.
+4. Quit and reopen only the Sprig frontend from the desktop launcher.
+   Existing terminals and agents live in herdr-core and are not restarted.
+   Do not launch the frontend from an agent terminal or session-owned service:
+   the window inherits that session's lifetime and closes when it ends.
 5. For customization updates, run
    \`python3 sprig/install.py --legacy-config <your-authored-profile>\` (add
    \`--legacy-machine-config NAME=PATH\` for remote imported profiles). No
@@ -153,6 +155,9 @@ binary embeds the Sprig mods, \`rowan-terminal\` layout and theme. The bundled
 - The Windows app is built on Rowan (Ash was unavailable) with Ghostty SIMD
   disabled; it is unsigned and does not carry full Windows physical-input/CI
   qualification.
+- Quit and reopen the frontend from the Start menu after replacing it. Do not
+  launch it from an agent terminal or session-owned service: the window
+  inherits that session's lifetime and closes when it ends.
 - For customizations, run \`python customizations\\sprig\\install.py --legacy-config
   <your-authored-profile>\` with explicit homes when needed. No personal
   profiles or machine connections are included.

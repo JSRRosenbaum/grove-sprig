@@ -26,7 +26,15 @@ from the same parts you have.
   start a terminal, read its screen, send it text, wait for an agent
   (`hc --help`). The Herdr app is one client of it.
 
-`herdr-app` controls this app; `hc` controls herdr-core.
+`herdr-app` controls this app; `hc` controls herdr-core. Closing the window
+keeps herdr-core's terminals; closing a pane, tab or space ends the terminals
+in it. Never start `herdr-app` from your shell, a background job or a
+session-owned service: the window shares that session's lifetime and gets
+`SIGHUP` when the session ends. Sprig refuses bare launches when OMP/tool-session
+environment markers are inherited. After the frontend binary changes, the
+person reopens it from their desktop launcher; if a tool must start it, use an
+independent user service such as `systemd-run --user` on Linux (see
+`GETTING-STARTED.md` and `herdr-app --skill`).
 
 ## What you can and can't do
 
@@ -74,14 +82,6 @@ at the window’s physical pixel size, even when covered or minimized. No
 screen-recording permission is needed. Herdr must be running; before its
 first frame or during GPU recovery it reports an error instead of a PNG.
 `HERDR_APP_HOME` selects which running window to ask, as with `status`.
-
-Never start the GUI window from an agent tool, a terminal owned by an agent,
-or a named background service. A window started that way inherits the
-session's lifetime: when the session ends it receives `SIGHUP` and can close
-unexpectedly. Sprig refuses bare launches when OMP/tool-session environment
-markers are inherited. Ask the person to use their desktop launcher; if a tool
-must start it, use an independent user service such as `systemd-run --user`
-on Linux (see `GETTING-STARTED.md` and `herdr-app --skill`).
 
 ## The files
 

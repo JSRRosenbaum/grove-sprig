@@ -144,6 +144,11 @@ manifests.
 4. Update the **frontend and its matching customization bundle together**.
    Recent hierarchy mods require APIs absent from older frontends. Reopen only
    the frontend after installation; do not stop live agents or core holders.
+   Quit it and reopen it from your desktop launcher (on Linux, the installed
+   application entry starts it outside any terminal session). Do not launch
+   the new frontend from inside an agent terminal or a session-owned service:
+   the window then shares that session's lifetime and closes with it, even
+   though herdr-core keeps the terminals running.
 
 The packages are not release-qualified: repository Actions is disabled, and
 full Windows physical-interaction qualification remains incomplete. Exact

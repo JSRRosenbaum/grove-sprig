@@ -80,4 +80,5 @@ try {
 }
 if (($env:Path -split ";") -notcontains $dir) { $env:Path += ";$dir" }
 Register-HerdrUninstall $dir ($version -replace '^.*#(?:.*@)?', '')
-Write-Host "Installed herdr-app. Quit and reopen Herdr to use the new build."
+Write-Host "Installed herdr-app. Quit and reopen Herdr from the Start menu to use the new build."
+Write-Host "Existing terminals keep running; do not launch the frontend from an agent session or service, which would close it when that session ends."
