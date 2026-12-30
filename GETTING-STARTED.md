@@ -1,0 +1,95 @@
+# Getting started with Sprig
+
+Sprig is a native desktop frontend for **herdr-core**. The core owns the
+terminals and running agents; Sprig owns the window, sidebar, mods and input.
+Closing a frontend window does not stop the programs inside the core.
+
+If you only want to install the preview build, use the
+[downloadable packages](README.md#get-sprig) and the platform notes in
+[INSTALL.md](INSTALL.md). This page walks through the first useful session.
+
+## 1. Start with a running core
+
+A packaged release includes a matching `herdr-core` under `bin/`; source builds
+use the `herdr-core` and `hc` already on your `PATH`.
+
+On launch, Sprig looks for a compatible core. If one is missing, outdated or
+incompatible, the setup screen offers to install or update it, or lets you pick
+a specific `herdr-core` binary. Updating the core keeps its terminals running.
+See [INSTALL.md](INSTALL.md#first-launch-and-herdr-core) for the details.
+
+## 2. Open the first workspace
+
+The first-run Welcome overlay introduces the layout. Dismiss it when you are
+ready, then create a workspace with the **+** control beside the tabs, or from
+the command palette (`Ctrl+Shift+P`):
+
+- A **workspace** belongs to a machine and a folder.
+- A **tab** holds one or more panes.
+- A **pane** runs a terminal, shell, coding agent or mod page.
+
+Closing a workspace from its right-click menu happens immediately. Closing a
+workspace from the keyboard keeps the confirmation dialog. Either way, Sprig
+saves the workspace's tabs, sessions and captured terminal output to the
+Archive before ending its terminals. A pane or tab close ends its terminals;
+closing only the frontend window does not.
+
+## 3. Add another machine
+
+Open **Settings → Machines** (or **Settings → Your herd** when the herd feature
+is enabled) and choose **Add a machine** / **Set up**. You can import an SSH
+host or link the herd's computers and phone. Terminals started on a remote
+machine run there, so closing this frontend does not stop them.
+
+From a terminal, `hc machine ls` shows the machine profiles the core knows.
+Sprig remembers each workspace's machine; it is shown under the sidebar
+heading and in the workspace archive.
+
+## 4. Learn the controls
+
+Sprig supports both its shipped profile and imported legacy Herdr keys. Use
+the **Keys** control at the bottom of the sidebar (or the command palette) to
+open the searchable key guide. The guide reflects the effective bindings for
+the focused machine/profile, so it is the source of truth rather than a
+memorized shortcut list.
+
+The shipped profile includes a prefix chord for workspace/tab/pane navigation
+and `Ctrl+Shift+A` for the workspace archive. If you imported a legacy profile,
+expect its prefix and custom commands; type `/` in the key guide to filter the
+bindings.
+
+Useful things to try:
+
+1. Split the focused pane with the split controls in the terminal header.
+2. Open **Files** or **Changes** from the tab bar to inspect the workspace.
+3. Right-click a workspace or terminal for its context menu.
+4. Open **Settings → Sprig** to adjust sidebar text size, footer visibility,
+   offline machine tone, agent grouping and agent details.
+
+## 5. Close, reopen and recover
+
+Closing the frontend leaves its programs in `herdr-core`. Launch `herdr-app`
+again to open a new independent window on the same workspaces. A second window
+can show a different workspace, tab, pane and zoom from the first.
+
+After a host reboot or core crash, kept terminals can recover as fresh shells;
+Sprig does not pretend a killed process is still running. Closed workspaces
+remain searchable in the archive. If you need to return to the default screen,
+use **Settings → Look** or the app reset command.
+
+## 6. Make it yours
+
+The shipped sidebar, layout, themes and mods are part of the app build; a
+release is one coherent artifact. See the
+[customization guide](sprig/README.md) for the legacy key profile installer,
+profiles, remote machines and rollback. Layouts and mods are documented in
+[docs/mods.md](docs/mods.md), and every app command is listed in
+[docs/commands.md](docs/commands.md).
+
+## Next steps
+
+- [Install and update Sprig](INSTALL.md)
+- [Controls and key profiles](sprig/README.md#controls)
+- [Commands and CLI](docs/commands.md)
+- [Security and privacy](docs/security.md)
+- [Build from source](README.md#build-from-source)

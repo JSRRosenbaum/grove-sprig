@@ -356,6 +356,9 @@ installation backup's manifest; keep backup originals until the result is verifi
 
 ## Gallery
 
+See the [root README gallery](../README.md#gallery) for current Settings,
+Workspace archive and Agents screenshots from Sprig.
+
 [herdr.dev/layouts](https://herdr.dev/layouts/) indexes layouts and moderates
 screenshots. [The upstream Square Dracula repository](https://github.com/kyle-avrett/herdr-square-dracula)
 keeps the gallery recipe, screenshot, `layouts/` and `mods/` for the layout

@@ -7,8 +7,9 @@ worktree navigation, independent windows, familiar prefix keys, and terminals
 that keep running in **herdr-core** when you close the frontend.
 
 [Download a preview](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-9b930c2) ·
-[Setup](#get-sprig) · [Controls](#navigation-and-keys) ·
-[Customization guide](sprig/README.md) · [Development](#build-from-source)
+[Getting started](GETTING-STARTED.md) · [Install](INSTALL.md) ·
+[Controls](#navigation-and-keys) · [Customization guide](sprig/README.md) ·
+[Development](#build-from-source)
 
 ![Sprig's terminal-first layout with local projects, nested worktrees, a second core profile, tabs, and an active prefix indicator](docs/images/sprig-overview.png)
 
@@ -91,7 +92,35 @@ or **Workspace archive** in the key guide; imported legacy profiles use
 crash, kept terminals can recover as fresh shells; they do not magically resume
 the old processes.
 
+## Gallery
+
+### Settings → Sprig
+
+![Sprig Settings showing sidebar text size, footer and offline-machine controls, agent view, expanded Agents panel and agent detail options](docs/images/sprig-settings.png)
+
+*Sidebar typography, offline-machine tone, agent grouping, panel expansion and
+detail visibility live in one place.*
+
+### Workspace archive
+
+![Workspace archive overlay searching closed workspaces with folder, session and agent details](docs/images/sprig-archive.png)
+
+*Closing a workspace saves its tabs, sessions and captured terminal output to a
+searchable archive. Press `Ctrl+Shift+A` in the shipped profile, or open it from
+the key guide in an imported legacy profile.*
+
+### Agents
+
+![Sprig agents panel grouped by workspace, with single-agent workspace rows and expanded multi-agent details](docs/images/sprig-agents.png)
+
+*In grouped view, a workspace with one agent uses its space title and stable
+tag on one line. A workspace with several agents keeps its group header and
+detail rows.*
+
 ## Get Sprig
+
+New here? Start with the [Getting started guide](GETTING-STARTED.md); the full
+[installation and rollback guide](INSTALL.md) lives beside this README.
 
 Start with the [unsigned development packages](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-9b930c2),
 not the official Herdr updater. Both archives include the new app binary, the
@@ -101,13 +130,14 @@ manifests.
 | Package | Requirements and limits |
 | --- | --- |
 | Linux x86-64 archive | glibc **2.44+**, system graphics/font libraries and Python 3.11+. Not a generic NixOS or portable older-distribution package. |
-| Windows x64 ZIP | Python 3.11+; unsigned preview. Built on Rowan while Ash was offline with Ghostty SIMD disabled; Windows deployment pending Lappy reconnect. Keep ConPTY files in relative locations. |
+| Windows x64 ZIP | Python 3.11+; unsigned preview. Built on Rowan while Ash was offline with Ghostty SIMD disabled; verify the package before use. Keep ConPTY files in relative locations. |
 | macOS / ARM | No downloadable build in this preview. |
 
 1. Extract to a **new, versioned directory**, preserving the working installation.
 2. Verify the archive against the release's `SHA256SUMS`; run
    `python Verify-Package.py` inside the extracted package (`python3` on Linux).
-3. Follow **`INSTALL.md`** in the extracted archive. It covers the paired core
+3. Follow **`INSTALL.md`** ([repository guide](INSTALL.md), plus the
+   platform-specific copy in the extracted archive). It covers the paired core
    path, native tools, profile import,
    launcher updates and rollback. On Windows, update taskbar pins as well as
    Start menu shortcuts, and install as the desktop user.

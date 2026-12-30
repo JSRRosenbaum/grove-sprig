@@ -63,7 +63,7 @@ core_version=$("$L/bin/herdr-core" --version 2>/dev/null | head -1 || echo "comp
 cp -a "$linux_template/licenses/app" "$L/licenses/app"
 cp -a "$linux_template/licenses/core" "$L/licenses/core"
 cp "$linux_template/Verify-Package.py" "$L/Verify-Package.py"
-git -C "$repo" archive "$commit" sprig docs | tar -x -C "$L"
+git -C "$repo" archive "$commit" sprig docs GETTING-STARTED.md | tar -x -C "$L"
 cp "$repo/LICENSE" "$repo/THIRD-PARTY-NOTICES" "$repo/README.md" "$L/"
 perl -0777 -pi -e "s/sprig-\Q$version\E-[0-9a-f]{6,40}/$tag/g; s/\Q$version\E-[0-9a-f]{6,40}/${tag#sprig-}/g" "$L/README.md"
 
@@ -128,8 +128,10 @@ rm -rf "$W/licenses/annotate" "$W/licenses/review" "$W/data/sprig/bin" "$W/custo
 cp "$windows_bin" "$W/bin/herdr-app.exe"
 if [ -n "$windows_core" ]; then cp "$windows_core" "$W/bin/herdr-core.exe"; fi
 git -C "$repo" archive "$commit" sprig docs | tar -x -C "$W/customizations"
+git -C "$repo" archive "$commit" GETTING-STARTED.md | tar -x -C "$W"
 cp "$repo/LICENSE" "$repo/THIRD-PARTY-NOTICES" "$repo/README.md" "$W/"
-perl -0777 -pi -e "s/sprig-\Q$version\E-[0-9a-f]{6,40}/$tag/g; s/\Q$version\E-[0-9a-f]{6,40}/${tag#sprig-}/g" "$W/README.md"
+perl -0777 -pi -e "s/sprig-\Q$version\E-[0-9a-f]{6,40}/$tag/g; s/\Q$version\E-[0-9a-f]{6,40}/${tag#sprig-}/g; s#(?<!customizations/)\b(sprig|docs)/#customizations/$1/#g" "$W/README.md"
+perl -0777 -pi -e "s#(?<!customizations/)\b(sprig|docs)/#customizations/$1/#g" "$W/GETTING-STARTED.md"
 cat > "$W/README.txt" <<EOF
 Sprig Windows x64 $version ($short) — unofficial unsigned development build.
 See INSTALL.md and customizations\\sprig\\README.md.
