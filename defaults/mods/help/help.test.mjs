@@ -14,6 +14,8 @@ async function setup(bindings, layout = 'rowan-terminal', props = {}) {
       if (p === 'id') return t.id !== undefined ? t.id : id => { t.id = id; return proxy; };
       if (p === 'on_click') return t.click !== undefined ? t.click : click => { t.click = click; return proxy; };
       if (p === 'tooltip') return hint => { t.hint = hint; return proxy; };
+      if (p === 'on_hover') return fn => { t.hover = fn; return proxy; };
+      if (p === 'when') return (condition, fn) => condition ? fn(proxy) : proxy;
       if (p in t) return t[p];
       return () => proxy;
     }}); return proxy;
@@ -98,13 +100,13 @@ test('panel notation toggle, legend, zoom and readable titles', async () => {
   const find = (node, id) => typeof node === 'string' ? null : node.id === id ? node : (node.items || []).map(x => find(x, id)).find(Boolean);
   assert.match(render(), /Workspaces/);
   assert.match(render(), /Ctrl\+Space then Shift\+S/);
-  assert.match(render(), /← Left/);
+  assert.match(render(), /←→↑↓/);
   assert.match(render(), /Standard/);
   find(help.render(cx), 'keybinds-format').click();
   assert.equal(store['help.notation'], 'ahk');
   assert.match(render(), /C\+Space, Shift\+S/);
   assert.match(render(), /C\+A\+←/);
-  assert.match(render(), /C = Ctrl/);
+  assert.match(render(), /C Ctrl/);
   find(help.render(cx), 'keybinds-zoom-in').click();
   assert.equal(store['help.panelZoom'], 1.1);
   assert.match(render(), /110%/);
@@ -154,13 +156,20 @@ test('favorites star persists and favorites-only view compresses the guide', asy
   const render = () => text(help.render(cx));
   const find = (node, predicate) => typeof node === 'string' ? null
     : predicate(node) ? node : (node.items || []).map(x => find(x, predicate)).find(Boolean);
-  const star = find(help.render(cx), node => typeof node.id === 'string' &&
-    node.id.startsWith('keybind-star-') && node.id.includes('app_settings'));
+  const stars = node => find(node, n => typeof n.id === 'string' && n.id.startsWith('keybind-star-'));
+  assert.equal(stars(help.render(cx)), undefined);
+  const row = find(help.render(cx), node => typeof node.id === 'string' &&
+    node.id.startsWith('keybind-row-') && node.id.includes('app_settings'));
+  assert.ok(row);
+  row.hover(true, cx);
+  const star = stars(help.render(cx));
   assert.ok(star);
   star.click();
   assert.equal(store['help.favorites'].length, 1);
   assert.equal(store['help.favorites'][0], 'app.settings@layout:rowan-terminal');
-  assert.match(render(), /1 ★/);
+  const starred = stars(help.render(cx));
+  assert.ok(starred);
+  assert.match(text(starred), /★/);
   find(help.render(cx), node => node.id === 'keybinds-favorites-toggle').click();
   assert.equal(store['help.favoritesOnly'], true);
   const rendered = render();

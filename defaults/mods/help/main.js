@@ -164,6 +164,7 @@ export function flowColumns(groups, count) {
 export default class Help extends View {
   init(_props, cx) {
     this.filter = "";
+    this.hovered = null;
     this.input = InputState.new({ placeholder: "Filter keybinds…" });
     this.input.on("change", (_e, cx) => { this.filter = this.input.value(); cx.notify(); });
     this.handle = cx.focus_handle();
@@ -195,9 +196,7 @@ export default class Help extends View {
       .filter(([, rows]) => rows.length > 0);
     const rowLabel = k => k.label + (k.section.startsWith("mod:") ? ` (in ${k.section.slice(4)} mod)` : k.section === "terminal" ? " (terminal)" : "");
     const groupTitle = name => GROUP_TITLE[name] ?? titleCase(name);
-    const legend = ahk
-      ? "C = Ctrl · A = Alt · Shift = Shift · ← Left · → Right · ↑ Up · ↓ Down · Esc Escape"
-      : "← Left · → Right · ↑ Up · ↓ Down · Esc Escape";
+    const legend = ahk ? "C Ctrl · A Alt · ←→↑↓" : "←→↑↓";
     const setZoom = value => {
       setShared("help.panelZoom", Math.round(Math.min(1.6, Math.max(0.8, value)) * 20) / 20);
       cx.notify();
@@ -238,6 +237,7 @@ export default class Help extends View {
         .bg(t.popover).text_size(bodySize)
         .child(h_flex().min_h(28).flex_none().gap(8).items_center()
           .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Keybinds"))
+          .child(div().flex_none().text_size(10.5).text_color(t.dim).child(legend))
           .child(Input.new(this.input).h(26).w(240).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_size(11.5).text_color(t.foreground))
           .child(div().flex_1())
           .child(button("keybinds-favorites-toggle", favoritesOnly ? "★ Favorites" : "☆ Favorites", "Show favorites only", toggleFavoritesOnly, favoritesOnly))
@@ -247,7 +247,7 @@ export default class Help extends View {
           .child(button("keybinds-zoom-in", "A+", "Larger key text", () => setZoom(zoom + 0.1)))
           .child(button("keybinds-close", "Esc", "Hide keybinds", () => run("layout.hide", { id: "keybinds-panel" }))))
         .when(!layoutName, e => e.child(div().text_color(t.dim).child("Layout unavailable; layout-specific shortcuts are not shown.")))
-        .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().child(
+        .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().pb(4).child(
           visible.length === 0 && favoritesOnly
             ? div().py(12).text_color(t.dim).child(f ? "No favorites match this filter." : "No favorites yet — star a shortcut with ☆.")
             : h_flex().items_start().w_full().gap(favoritesOnly ? 14 : Math.round(18 * zoom)).children(
@@ -264,22 +264,29 @@ export default class Help extends View {
                           .child(groupTitle(item.name) + (item.continued ? " (cont.)" : ""));
                       }
                       const k = item.row;
-                      const starred = favorites.has(favoriteKey(k));
-                      return h_flex().min_h(rowHeight).items_center().gap(8)
+                      const rowKey = favoriteKey(k);
+                      const starred = favorites.has(rowKey);
+                      const rowId = `keybind-row-${rowKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+                      const showStar = starred || this.hovered === rowKey;
+                      return h_flex().id(rowId).min_h(rowHeight).items_center().gap(6)
+                        .on_hover((on, cx) => {
+                          if (on) this.hovered = rowKey;
+                          else if (this.hovered === rowKey) this.hovered = null;
+                          cx.notify();
+                        })
+                        .child(div().flex_none().w(starWidth).h(rowHeight).items_center().justify_center()
+                          .when(showStar, e => e.child(div().id(favoriteId(k)).flex_none()
+                            .size_full().items_center().justify_center().cursor_pointer()
+                            .tooltip(starred ? "Remove favorite" : "Favorite shortcut")
+                            .text_size(bodySize).text_color(starred ? t.accent : t.dim)
+                            .hover(e => e.text_color(t.foreground)).on_click(() => toggleFavorite(k))
+                            .child(starred ? "★" : "☆"))))
                         .child(div().w(shortcutWidth).flex_none().text_size(bodySize).text_color(t.accent).child(k.shortcut))
-                        .child(div().flex_1().min_w(0).text_size(bodySize).text_color(t.foreground).child(rowLabel(k)))
-                        .child(div().id(favoriteId(k)).flex_none().w(starWidth).h(rowHeight).items_center().justify_center()
-                          .cursor_pointer().tooltip(starred ? "Remove favorite" : "Favorite shortcut")
-                          .text_size(bodySize).text_color(starred ? t.accent : t.dim)
-                          .hover(e => e.text_color(t.foreground)).on_click(() => toggleFavorite(k))
-                          .child(starred ? "★" : "☆"));
+                        .child(div().flex_1().min_w(0).text_size(bodySize).text_color(t.foreground).child(rowLabel(k)));
                     }));
                 }),
               )
-        ))
-        .child(h_flex().flex_none().gap(12).items_center().text_size(10.5).text_color(t.dim)
-          .child(div().flex_1().text_color(t.dim).child(legend))
-          .child(div().flex_none().child(`${favorites.size} ★`)));
+        ));
     }
     return v_flex()
       .id("help")
