@@ -436,11 +436,14 @@ export default class Agents extends View {
           cx.notify();
         })
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
-      // A single agent in a space is represented by its space title alone;
-      // multi-agent spaces still need the title/model lines to distinguish rows.
+      // A single agent in a space is represented by the workspace title and its
+      // stable tag; multi-agent spaces still need the title/model lines below.
       const single = spaceCounts.get(a.space) === 1;
       const full = byPriority || isPinned || single;
-      const name = full ? scope?.labels?.[a.space] || a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const tag = scope?.labels?.[a.space] || null;
+      const titleName = single ? a.space_name || tag || label(a) : null;
+      const name = full ? tag || a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const tagName = single && tag && tag !== titleName ? tag : null;
       const info = shared("rowan.agents.details") === false ? [] : metadataLines(metadata(all.find(k => k.address === a.address), now));
       const detailsLine = info.join(" · ");
       const secondary = single ? [] : [full && more ? more : null, detailsLine || null].filter(Boolean);
@@ -466,7 +469,9 @@ export default class Agents extends View {
             this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
             cx.notify();
           })).child(pic)))
-        .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(name))
+        .child(div().flex_1().min_w(0).flex().items_center().gap(6)
+          .child(div().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(titleName ?? name))
+          .when(Boolean(tagName), el => el.child(div().flex_none().text_size(this.font(10.5)).text_color(t.dim).child(tagName))))
         .when(Boolean(machine), el => el.child(div().text_size(this.font(10)).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))

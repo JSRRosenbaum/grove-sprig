@@ -43,8 +43,8 @@ sidebar footer, dimmed offline machine headings and agent details controls.
 Sidebar font-size controls were removed from the sidebar footer; text size is
 set only in Settings → Sprig. Agent detail lines are condensed into a single
 compact line when shown, and can be hidden from that section. A space with only
-one agent renders as a single row with its icon, space title, time and status;
-multi-agent spaces retain the detail lines needed to distinguish agents.
+one agent renders as a single row with its icon, workspace title, stable tag,
+time and status; multi-agent spaces retain the detail lines needed to distinguish agents.
 Closing a workspace from its right-click context menu acts immediately; the
 keyboard workspace-close path keeps the existing confirmation dialog.
 The sidebar also follows the requested display rules: herd tabs only switch

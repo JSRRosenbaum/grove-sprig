@@ -268,11 +268,15 @@ test("a space with one agent renders as one space-title row; multi-agent spaces 
     ]);
     const tree = h.render();
     const text = treeText(tree);
-    for (const [row, spaceTitle, task] of [["ag-t1", "wA", "Task Alpha"], ["ag-t2", "wB", "Task Beta"]]) {
+    for (const [row, spaceTitle, tag, task] of [
+      ["ag-t1", "Alpha", "wA", "Task Alpha"],
+      ["ag-t2", "Beta", "wB", "Task Beta"],
+    ]) {
       const node = find(tree, row);
       assert.ok(node, `${sort}: row ${row} is rendered`);
       const rowText = treeText(node);
-      assert.ok(rowText.includes(spaceTitle), `${sort}: ${row} shows its space title: ${rowText}`);
+      assert.ok(rowText.includes(spaceTitle), `${sort}: ${row} shows its workspace title: ${rowText}`);
+      assert.ok(rowText.includes(tag), `${sort}: ${row} keeps its space tag: ${rowText}`);
       assert.ok(!rowText.includes(task), `${sort}: ${row} omits the agent title: ${rowText}`);
     }
     assert.ok(!text.includes("only / one") && !text.includes("Task Alpha"), `${sort}: single agent space has no detail line`);
