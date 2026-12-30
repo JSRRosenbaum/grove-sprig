@@ -78,11 +78,12 @@ test('panel mode renders a bottom reference card and closes by hiding the panel'
   assert.match(render(), /Select tab #/);
   assert.doesNotMatch(render(), /Select tab 1/);
   const find = (node, id) => typeof node === 'string' ? null : node.id === id ? node : (node.items || []).map(x => find(x, id)).find(Boolean);
-  const close = find(help.render({}), 'keybinds-close');
-  assert.ok(close);
-  close.click();
-  assert.equal(calls.at(-1)[0], 'layout.hide');
-  assert.equal(calls.at(-1)[1].id, 'keybinds-panel');
+  const settings = find(help.render({}), 'keybinds-settings');
+  assert.ok(settings);
+  settings.click();
+  assert.equal(calls.at(-1)[0], 'app.settings');
+  assert.equal(JSON.stringify(calls.at(-1)[1]), JSON.stringify({section: 'keybinds'}));
+  assert.equal(find(help.render({}), 'keybinds-close'), undefined);
   help.filter = 'alt+#';
   assert.match(render(), /Alt\+#/);
   assert.doesNotMatch(render(), /Ctrl\+Space/);
@@ -207,6 +208,7 @@ test('favorites star persists and favorites-only view compresses the guide', asy
   ];
   const {help, store} = await setup(list, 'rowan-terminal', {panel: true});
   const cx = {notify() {}};
+  store['help.favorites'] = [];
   const render = () => text(help.render(cx));
   const find = (node, predicate) => typeof node === 'string' ? null
     : predicate(node) ? node : (node.items || []).map(x => find(x, predicate)).find(Boolean);
