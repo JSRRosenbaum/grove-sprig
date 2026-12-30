@@ -126,6 +126,41 @@ export function collapseTabSelects(bindings) {
   return out;
 }
 
+// Fill equal-width columns in reading order. Short groups share a column;
+// a tall group continues in the next column with a repeated "(cont.)" header.
+export function flowColumns(groups, count) {
+  const columns = Math.max(1, Math.floor(count));
+  const items = [];
+  for (const [name, rows] of groups) {
+    items.push({ type: "header", name });
+    for (const row of rows) items.push({ type: "row", name, row });
+  }
+  if (!items.length) return Array.from({ length: columns }, () => []);
+  const per = Math.ceil(items.length / columns);
+  const out = [];
+  let current = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const previous = current[current.length - 1];
+    const keepHeaderWithRow = previous?.type === "header" && item.type === "row" && previous.name === item.name;
+    const run = items.slice(i).findIndex(x => x.name !== item.name);
+    const remaining = run === -1 ? items.length - i : run;
+    const avoidOrphan = item.type === "row" && remaining <= 2 && current.length >= per;
+    if (current.length >= per && out.length < columns - 1 && !keepHeaderWithRow && !avoidOrphan) {
+      out.push(current);
+      current = [];
+    }
+    if (item.type === "row" && current.length === 0) {
+      const prior = items[i - 1];
+      if (prior && prior.name === item.name) current.push({ type: "header", name: item.name, continued: true });
+    }
+    current.push(item);
+  }
+  if (current.length) out.push(current);
+  while (out.length < columns) out.push([]);
+  return out.slice(0, columns);
+}
+
 export default class Help extends View {
   init(_props, cx) {
     this.filter = "";
@@ -215,17 +250,24 @@ export default class Help extends View {
         .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().child(
           visible.length === 0 && favoritesOnly
             ? div().py(12).text_color(t.dim).child(f ? "No favorites match this filter." : "No favorites yet — star a shortcut with ☆.")
-            : h_flex().items_start().flex_wrap().gap(favoritesOnly ? 14 : 18).children(
-                groups.map(([name, rows]) => {
-                  const shortcutWidth = Math.ceil(Math.max(...rows.map(k => cellWidth(k.shortcut)), 16)) + 10;
-                  const labelWidth = Math.ceil(Math.max(...rows.map(k => cellWidth(rowLabel(k))), 40)) + 4;
-                  return v_flex().w(shortcutWidth + 8 + labelWidth + starWidth + 2).flex_none().gap(1)
-                    .child(div().text_size(groupSize).font_medium().text_color(t.dim).child(groupTitle(name)))
-                    .children(rows.map(k => {
+            : h_flex().items_start().w_full().gap(favoritesOnly ? 14 : Math.round(18 * zoom)).children(
+                flowColumns(groups, Math.max(1, Math.min(
+                  favoritesOnly ? 4 : zoom >= 1.3 ? 3 : zoom >= 1.1 ? 4 : 5,
+                  Math.ceil((visible.length + groups.length) / 6),
+                ))).filter(column => column.length > 0).map(column => {
+                  const rowsInColumn = column.filter(item => item.type === "row").map(item => item.row);
+                  const shortcutWidth = Math.ceil(Math.max(...rowsInColumn.map(k => cellWidth(k.shortcut)), 16)) + 10;
+                  return v_flex().flex_1().min_w(0).gap(1)
+                    .children(column.map(item => {
+                      if (item.type === "header") {
+                        return div().text_size(groupSize).font_medium().text_color(t.dim)
+                          .child(groupTitle(item.name) + (item.continued ? " (cont.)" : ""));
+                      }
+                      const k = item.row;
                       const starred = favorites.has(favoriteKey(k));
                       return h_flex().min_h(rowHeight).items_center().gap(8)
                         .child(div().w(shortcutWidth).flex_none().text_size(bodySize).text_color(t.accent).child(k.shortcut))
-                        .child(div().flex_1().text_size(bodySize).text_color(t.foreground).child(rowLabel(k)))
+                        .child(div().flex_1().min_w(0).text_size(bodySize).text_color(t.foreground).child(rowLabel(k)))
                         .child(div().id(favoriteId(k)).flex_none().w(starWidth).h(rowHeight).items_center().justify_center()
                           .cursor_pointer().tooltip(starred ? "Remove favorite" : "Favorite shortcut")
                           .text_size(bodySize).text_color(starred ? t.accent : t.dim)

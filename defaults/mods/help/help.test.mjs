@@ -128,6 +128,22 @@ test('numbered tab shortcuts collapse to one generic row', async () => {
   assert.match(rendered, /Alt\+#/);
 });
 
+test('column flow splits tall groups and shares columns with narrow groups', async () => {
+  const make = count => Array.from({length: count}, (_, i) => `r${i}`);
+  const groups = [
+    ['herds', make(3)], ['workspaces', make(8)], ['tabs', make(8)],
+    ['panes', make(14)], ['terminal', make(4)], ['window', make(8)], ['mods', make(6)],
+  ];
+  const {api} = await setup([], 'rowan-terminal');
+  const columns = api.flowColumns(groups, 5);
+  assert.equal(columns.length, 5);
+  const rows = columns.flatMap(col => col.filter(item => item.type === 'row').map(item => `${item.name}:${item.row}`));
+  assert.equal(rows.length, groups.reduce((n, [, list]) => n + list.length, 0));
+  assert.ok(columns.filter(col => col.some(item => item.name === 'panes')).length >= 2);
+  const herdsColumn = columns.find(col => col.some(item => item.name === 'herds'));
+  assert.ok(herdsColumn.some(item => item.name === 'workspaces'));
+  assert.ok(columns.some(col => col.some(item => item.type === 'header' && item.continued)));
+});
 test('favorites star persists and favorites-only view compresses the guide', async () => {
   const list = [
     binding('layout:rowan-terminal', 'ctrl-space shift-s', 'app.settings'),
