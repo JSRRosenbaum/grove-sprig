@@ -72,16 +72,17 @@ test('panel mode renders a bottom reference card and closes by hiding the panel'
   const render = () => text(help.render({}));
   assert.match(render(), /Keybinds/);
   assert.match(render(), /Ctrl\+Space then F/);
-  assert.match(render(), /Alt\+1/);
-  assert.match(render(), /Select tab 1/);
+  assert.match(render(), /Alt\+#/);
+  assert.match(render(), /Select tab #/);
+  assert.doesNotMatch(render(), /Select tab 1/);
   const find = (node, id) => typeof node === 'string' ? null : node.id === id ? node : (node.items || []).map(x => find(x, id)).find(Boolean);
   const close = find(help.render({}), 'keybinds-close');
   assert.ok(close);
   close.click();
   assert.equal(calls.at(-1)[0], 'layout.hide');
   assert.equal(calls.at(-1)[1].id, 'keybinds-panel');
-  help.filter = 'alt+1';
-  assert.match(render(), /Alt\+1/);
+  help.filter = 'alt+#';
+  assert.match(render(), /Alt\+#/);
   assert.doesNotMatch(render(), /Ctrl\+Space/);
 });
 
@@ -109,6 +110,46 @@ test('panel notation toggle, legend, zoom and readable titles', async () => {
   assert.match(render(), /110%/);
   find(help.render(cx), 'keybinds-zoom-out').click();
   assert.equal(store['help.panelZoom'], 1);
+  find(help.render(cx), 'keybinds-zoom-out').click();
+  assert.equal(store['help.panelZoom'], 0.9);
+  find(help.render(cx), 'keybinds-zoom-reset').click();
+  assert.equal(store['help.panelZoom'], 1);
+  assert.match(render(), /100%/);
+});
+
+test('numbered tab shortcuts collapse to one generic row', async () => {
+  const list = ['1', '2', '3', '9'].map(n => binding('layout:rowan-terminal', `alt-${n}`, `rowan-spaces.active:tab.select:${n}`));
+  const {api, help} = await setup(list, 'rowan-terminal', {panel: true});
+  const collapsed = api.collapseTabSelects(list);
+  assert.equal(collapsed.length, 1);
+  assert.equal(collapsed[0].keys, 'alt-#');
+  const rendered = text(help.render({}));
+  assert.equal((rendered.match(/Select tab #/g) || []).length, 1);
+  assert.match(rendered, /Alt\+#/);
+});
+
+test('favorites star persists and favorites-only view compresses the guide', async () => {
+  const list = [
+    binding('layout:rowan-terminal', 'ctrl-space shift-s', 'app.settings'),
+    binding('layout:rowan-terminal', 'ctrl-alt-left', 'rowan-spaces.herd-prev'),
+  ];
+  const {help, store} = await setup(list, 'rowan-terminal', {panel: true});
+  const cx = {notify() {}};
+  const render = () => text(help.render(cx));
+  const find = (node, predicate) => typeof node === 'string' ? null
+    : predicate(node) ? node : (node.items || []).map(x => find(x, predicate)).find(Boolean);
+  const star = find(help.render(cx), node => typeof node.id === 'string' &&
+    node.id.startsWith('keybind-star-') && node.id.includes('app_settings'));
+  assert.ok(star);
+  star.click();
+  assert.equal(store['help.favorites'].length, 1);
+  assert.equal(store['help.favorites'][0], 'app.settings@layout:rowan-terminal');
+  assert.match(render(), /1 ★/);
+  find(help.render(cx), node => node.id === 'keybinds-favorites-toggle').click();
+  assert.equal(store['help.favoritesOnly'], true);
+  const rendered = render();
+  assert.match(rendered, /Open settings/);
+  assert.doesNotMatch(rendered, /Previous herd/);
 });
 
 test('a standalone mod check shows global keys without inventing an active layout', async () => {
