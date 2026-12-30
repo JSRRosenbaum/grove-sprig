@@ -422,10 +422,11 @@ export default class Help extends View {
       const maxUsefulColumns = Math.max(1, Math.ceil((visible.length + groups.length) / 2));
       const widthCap = Math.min(maxColumnsByWidth, maxUsefulColumns);
       let columnCount = 0;
+      const fitBudget = bodyAvailable * 1.12;
       for (let candidate = 1; candidate <= widthCap; candidate++) {
-        if (packedHeight(candidate) <= bodyAvailable) { columnCount = candidate; break; }
+        if (packedHeight(candidate) <= fitBudget) { columnCount = candidate; break; }
       }
-      const fitLimited = columnCount === 0;
+      const fitLimited = packedHeight(widthCap) > bodyAvailable * 1.15;
       if (!columnCount) columnCount = widthCap;
       const columns = flowColumns(groups, columnCount);
       const fitShape = `${visible.length}|${groups.length}|${zoom}|${favoritesOnly}|${f}`;
