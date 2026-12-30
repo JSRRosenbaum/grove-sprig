@@ -145,12 +145,33 @@ test('help button stays discoverable in compact mode and uses an effective hint'
     assert.equal(button.hint, 'Keybinds (ctrl-space f)');
     assert.equal(button.items[0], compact ? '?' : 'Keys');
     button.click(); assert.equal(calls.at(-1).name, 'app.help');
+    assert.equal(Boolean(find(root, 'sidebar-settings-button')), true);
     assert.equal(Boolean(find(root, 'sidebar-font-controls')), false);
     assert.equal(Boolean(find(root, 'sidebar-font-smaller')), false);
   }
 });
 
- test('navigation stays in herd and includes folded machine and repository children', async () => {
+ test('sidebar footer keeps Keys centered and adds a right-justified Settings gear', async () => {
+  const {mod, world, values, calls} = await setup();
+  const find = (node, id) => node?.idValue === id ? node : node?.items?.map(x => find(x, id)).find(Boolean);
+  for (const compact of [false, true]) {
+    values.set('sidebar.collapsed', compact);
+    const root = mod.render({spawn: fn => fn()});
+    const footer = find(root, 'sidebar-help');
+    const keysButton = find(root, 'sidebar-help-button');
+    const gear = find(root, 'sidebar-settings-button');
+    assert.ok(footer && keysButton && gear, `footer controls are present when compact=${compact}`);
+    assert.equal(keysButton.items[0], compact ? '?' : 'Keys');
+    assert.equal(gear.hint, 'Settings');
+    gear.click();
+    assert.equal(calls.at(-1).name, 'app.settings');
+    assert.deepEqual(calls.at(-1).args, undefined);
+    keysButton.click();
+    assert.equal(calls.at(-1).name, 'app.help');
+  }
+});
+
+test('navigation stays in herd and includes folded machine and repository children', async () => {
   const {mod, world, calls} = await setup();
   const a = space('a'), b = space('b'), remote = space('remote', 'ash');
   world.spaces = [a, b, remote];

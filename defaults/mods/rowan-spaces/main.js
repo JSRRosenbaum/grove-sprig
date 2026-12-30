@@ -1,7 +1,7 @@
 // Modified from Herdr 0.1.7 for Square Dracula.
 // Upstream: https://github.com/herdrdev/herdr-app (Apache-2.0).
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, readDocument, writeDocument, theme, shared, setShared, watchFolder, window, focused, nextCommand, settings, keys } from "herdr";
 
@@ -1001,7 +1001,11 @@ export default class Spaces extends View {
         .when(h.members.length === 0, e => e.child(div().id("empty-herd").px(12).py(8).text_color(t.dim).child("Empty herd — move a machine here from its heading menu.")))
         .children(this.grouped(t, compact, rows, inventory)))
       .when(shared("rowan.sidebar.footer") !== false, e => e
-        .child(h_flex().id("sidebar-help").h(this.metrics.rowHeight + 4).flex_none().items_center().justify_center()
-          .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => legacyHelp ? run("mod.open", {name: "rowan-help"}) : run("app.help")))));
+        .child(h_flex().id("sidebar-help").relative().h(this.metrics.rowHeight + 4).flex_none().items_center().justify_center()
+          .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => legacyHelp ? run("mod.open", {name: "rowan-help"}) : run("app.help")))
+          .child(div().id("sidebar-settings-button").absolute().right(6).top(0).bottom(0).flex().items_center().px(3).cursor_pointer()
+            .text_color(t.muted).hover(e => e.text_color(t.foreground).bg(t.hover))
+            .tooltip("Settings").on_click(() => run("app.settings"))
+            .child(svg("mods/workspace-chrome/settings.svg").size(14).flex_none()))));
   }
 }
