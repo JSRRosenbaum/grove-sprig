@@ -126,68 +126,87 @@ export function collapseTabSelects(bindings) {
   return out;
 }
 
-// Fill equal-width columns in reading order. Short groups share a column;
-// a tall group continues in the next column with a repeated "(cont.)" header.
+// Pack groups into equal-width columns by height, allowing reordering for
+// best fit and splitting a tall group with a repeated "(cont.)" header.
 export function flowColumns(groups, count) {
   const columns = Math.max(1, Math.floor(count));
-  const items = [];
-  for (const [name, rows] of groups) {
-    items.push({ type: "header", name });
-    for (const row of rows) items.push({ type: "row", name, row });
-  }
-  if (!items.length) return Array.from({ length: columns }, () => []);
-  const per = Math.ceil(items.length / columns);
-  const out = [];
-  let current = [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const previous = current[current.length - 1];
-    const keepHeaderWithRow = previous?.type === "header" && item.type === "row" && previous.name === item.name;
-    const run = items.slice(i).findIndex(x => x.name !== item.name);
-    const remaining = run === -1 ? items.length - i : run;
-    const avoidOrphan = item.type === "row" && remaining <= 2 && current.length >= per;
-    if (current.length >= per && out.length < columns - 1 && !keepHeaderWithRow && !avoidOrphan) {
-      out.push(current);
-      current = [];
+  const list = groups.map(([name, rows], index) => ({ name, rows, index, weight: rows.length + 1 }));
+  if (!list.length) return Array.from({ length: columns }, () => []);
+  const total = list.reduce((sum, group) => sum + group.weight, 0);
+  const target = Math.max(1, Math.ceil(total / columns));
+  const maxRows = Math.max(1, target - 1);
+  const buckets = Array.from({ length: columns }, () => ({ chunks: [], weight: 0, first: Infinity }));
+  const place = chunk => {
+    let pick = 0;
+    for (let i = 1; i < columns; i++) {
+      const a = buckets[i], b = buckets[pick];
+      if (a.weight < b.weight || (a.weight === b.weight && a.first > b.first)) pick = i;
     }
-    if (item.type === "row" && current.length === 0) {
-      const prior = items[i - 1];
-      if (prior && prior.name === item.name) current.push({ type: "header", name: item.name, continued: true });
+    const bucket = buckets[pick];
+    bucket.chunks.push(chunk);
+    bucket.weight += chunk.rows.length + 1;
+    bucket.first = Math.min(bucket.first, chunk.index);
+  };
+  const ordered = [...list].sort((a, b) => b.weight - a.weight || a.index - b.index);
+  const chunks = [];
+  for (const group of ordered) {
+    if (group.weight <= target) {
+      chunks.push({ name: group.name, rows: group.rows, index: group.index, continued: false });
+      continue;
     }
-    current.push(item);
+    for (let start = 0, part = 0; start < group.rows.length; start += maxRows, part++) {
+      const rows = group.rows.slice(start, start + maxRows);
+      chunks.push({ name: group.name, rows, index: group.index, continued: part > 0 });
+    }
   }
-  if (current.length) out.push(current);
-  while (out.length < columns) out.push([]);
-  return out.slice(0, columns);
+  chunks.sort((a, b) => (b.rows.length + 1) - (a.rows.length + 1) || a.index - b.index || Number(a.continued) - Number(b.continued));
+  for (const chunk of chunks) place(chunk);
+  return [...buckets]
+    .sort((a, b) => a.first - b.first)
+    .map(bucket => {
+      const items = [];
+      for (const chunk of bucket.chunks) {
+        items.push({ type: "header", name: chunk.name, continued: chunk.continued });
+        for (const row of chunk.rows) items.push({ type: "row", name: chunk.name, row });
+      }
+      return items;
+    });
 }
 
-const DIRECTIONS = ["left", "right", "up", "down"];
+const DIRECTIONS = ["up", "down", "left", "right"];
 
-const ARROW = { left: "←", right: "→", up: "↑", down: "↓" };
+const ARROW = { up: "↑", down: "↓", left: "←", right: "→" };
 
 function directionOf(row) {
   const action = row.action || "";
   const label = row.label || "";
-  const keys = row.keys || "";
   for (const dir of DIRECTIONS) {
     let baseAction = null;
     if (action.endsWith(`:${dir}`)) baseAction = action.slice(0, -(dir.length + 1));
     else if (action.endsWith(`-${dir}`)) baseAction = action.slice(0, -(dir.length + 1));
     if (!baseAction) continue;
     if (!label.toLowerCase().endsWith(` ${dir}`)) continue;
-    const lastStroke = keys.split(" ").at(-1) || "";
-    if (lastStroke !== dir && !lastStroke.endsWith(`-${dir}`)) continue;
     return {
       dir,
       baseAction,
       baseLabel: label.slice(0, -(dir.length + 1)).trimEnd(),
-      prefix: keys.slice(0, keys.length - dir.length),
     };
   }
   return null;
 }
 
-// Combine arrow-bound direction families into one compact d-pad row.
+function commonPrefix(values) {
+  let prefix = values[0] || "";
+  for (const value of values.slice(1)) {
+    let i = 0;
+    while (i < prefix.length && i < value.length && prefix[i] === value[i]) i++;
+    prefix = prefix.slice(0, i);
+  }
+  return prefix;
+}
+
+// Combine every direction family into one compact d-pad row, ordered
+// Up, Down, Left, Right.
 export function condenseDirectional(rows) {
   const placed = [];
   const families = new Map();
@@ -197,7 +216,7 @@ export function condenseDirectional(rows) {
       placed.push({ kind: "row", row });
       continue;
     }
-    const key = [row.section, row.group, info.baseAction, info.prefix, info.baseLabel].join("|");
+    const key = [row.section, row.group, info.baseAction, info.baseLabel].join("|");
     let family = families.get(key);
     if (!family) {
       family = { kind: "family", info, rows: [] };
@@ -218,16 +237,18 @@ export function condenseDirectional(rows) {
       continue;
     }
     const ordered = DIRECTIONS.filter(dir => directions.includes(dir));
-    const arrows = ordered.map(dir => ARROW[dir]).join("");
-    const first = item.rows[0];
-    const firstArrow = ARROW[first.direction] || ARROW[item.info.dir];
-    const combinedShortcut = first.shortcut.endsWith(firstArrow)
-      ? first.shortcut.slice(0, -firstArrow.length) + arrows
-      : first.shortcut;
+    const byDirection = new Map(item.rows.map(row => [row.direction, row]));
+    const orderedRows = ordered.map(dir => byDirection.get(dir));
+    const prefix = commonPrefix(orderedRows.map(row => row.shortcut));
+    const arrowOnly = orderedRows.every(row => row.shortcut.slice(prefix.length) === ARROW[row.direction]);
+    const combinedShortcut = arrowOnly
+      ? prefix + ordered.map(dir => ARROW[dir]).join("")
+      : prefix + orderedRows.map(row => row.shortcut.slice(prefix.length) + ARROW[row.direction]).join(" ");
+    const first = orderedRows[0];
     out.push({
       ...first,
       action: `${item.info.baseAction}:*`,
-      keys: `${item.info.prefix}{${ordered.join(",")}}`,
+      keys: ordered.join(","),
       label: item.info.baseLabel,
       shortcut: combinedShortcut,
       directions: ordered,
@@ -280,7 +301,7 @@ export default class Help extends View {
       })])
       .filter(([, rows]) => rows.length > 0);
     const groupTitle = name => GROUP_TITLE[name] ?? titleCase(name);
-    const legend = ahk ? "C Ctrl · A Alt · ←→↑↓" : "←→↑↓";
+    const legend = ahk ? "C Ctrl · A Alt · ↑↓←→" : "↑↓←→";
     const setZoom = value => {
       setShared("help.panelZoom", Math.round(Math.min(1.6, Math.max(0.8, value)) * 20) / 20);
       cx.notify();
@@ -320,24 +341,25 @@ export default class Help extends View {
         .size_full().min_h(0).px(14).py(9).gap(7)
         .bg(t.popover).text_size(bodySize)
         .child(h_flex().min_h(28).flex_none().gap(8).items_center()
-          .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Keybinds"))
+          .child(h_flex().flex_1().min_w(0).gap(8).items_center()
+            .child(div().flex_none().text_size(14).font_semibold().text_color(t.foreground).child("Keybinds"))
+            .child(Input.new(this.input).h(26).w(240).flex_none().px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_size(11.5).text_color(t.foreground)))
           .child(div().flex_none().text_size(10.5).text_color(t.dim).child(legend))
-          .child(Input.new(this.input).h(26).w(240).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_size(11.5).text_color(t.foreground))
-          .child(div().flex_1())
-          .child(button("keybinds-favorites-toggle", favoritesOnly ? "★ Favorites" : "☆ Favorites", "Show favorites only", toggleFavoritesOnly, favoritesOnly))
-          .child(button("keybinds-format", ahk ? "AHK" : "Standard", "Toggle shortcut notation", () => setAhk(!ahk)))
-          .child(button("keybinds-zoom-out", "A−", "Smaller key text", () => setZoom(zoom - 0.1)))
-          .child(button("keybinds-zoom-reset", `${Math.round(zoom * 100)}%`, "Reset keybind text size", () => setZoom(1)))
-          .child(button("keybinds-zoom-in", "A+", "Larger key text", () => setZoom(zoom + 0.1)))
-          .child(button("keybinds-close", "Esc", "Hide keybinds", () => run("layout.hide", { id: "keybinds-panel" }))))
+          .child(h_flex().flex_1().min_w(0).gap(8).items_center().justify_end()
+            .child(button("keybinds-favorites-toggle", favoritesOnly ? "★ Favorites" : "☆ Favorites", "Show favorites only", toggleFavoritesOnly, favoritesOnly))
+            .child(button("keybinds-format", ahk ? "AHK" : "Standard", "Toggle shortcut notation", () => setAhk(!ahk)))
+            .child(button("keybinds-zoom-out", "A−", "Smaller key text", () => setZoom(zoom - 0.1)))
+            .child(button("keybinds-zoom-reset", `${Math.round(zoom * 100)}%`, "Reset keybind text size", () => setZoom(1)))
+            .child(button("keybinds-zoom-in", "A+", "Larger key text", () => setZoom(zoom + 0.1)))
+            .child(button("keybinds-close", "Esc", "Hide keybinds", () => run("layout.hide", { id: "keybinds-panel" })))))
         .when(!layoutName, e => e.child(div().text_color(t.dim).child("Layout unavailable; layout-specific shortcuts are not shown.")))
         .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().pb(4).child(
           visible.length === 0 && favoritesOnly
             ? div().py(12).text_color(t.dim).child(f ? "No favorites match this filter." : "No favorites yet — star a shortcut with ☆.")
             : h_flex().items_start().w_full().gap(favoritesOnly ? 14 : Math.round(18 * zoom)).children(
                 flowColumns(groups, Math.max(1, Math.min(
-                  favoritesOnly ? 4 : zoom >= 1.3 ? 3 : zoom >= 1.1 ? 4 : 5,
-                  Math.ceil((visible.length + groups.length) / 6),
+                  favoritesOnly ? 3 : zoom >= 1.45 ? 2 : zoom >= 1.2 ? 3 : 4,
+                  Math.ceil((visible.length + groups.length) / 5),
                 ))).filter(column => column.length > 0).map(column => {
                   const rowsInColumn = column.filter(item => item.type === "row").map(item => item.row);
                   const shortcutWidth = Math.ceil(Math.max(...rowsInColumn.map(k => cellWidth(k.shortcut)), 16)) + 10;

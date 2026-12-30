@@ -100,7 +100,7 @@ test('panel notation toggle, legend, zoom and readable titles', async () => {
   const find = (node, id) => typeof node === 'string' ? null : node.id === id ? node : (node.items || []).map(x => find(x, id)).find(Boolean);
   assert.match(render(), /Workspaces/);
   assert.match(render(), /Ctrl\+Space then Shift\+S/);
-  assert.match(render(), /←→↑↓/);
+  assert.match(render(), /↑↓←→/);
   assert.match(render(), /Standard/);
   find(help.render(cx), 'keybinds-format').click();
   assert.equal(store['help.notation'], 'ahk');
@@ -130,7 +130,7 @@ test('numbered tab shortcuts collapse to one generic row', async () => {
   assert.match(rendered, /Alt\+#/);
 });
 
-test('rows sort by label and arrow families condense to d-pad notation', async () => {
+test('rows sort by label and direction families condense to d-pad notation', async () => {
   const list = [
     binding('layout:rowan-terminal', 'ctrl-space alt-up', 'rowan-spaces.active:pane.go:up'),
     binding('layout:rowan-terminal', 'ctrl-space alt-left', 'rowan-spaces.active:pane.go:left'),
@@ -138,18 +138,33 @@ test('rows sort by label and arrow families condense to d-pad notation', async (
     binding('layout:rowan-terminal', 'alt-shift-left', 'rowan-spaces.active:tab.move:left'),
     binding('layout:rowan-terminal', 'ctrl-space v', 'rowan-spaces.active:pane.split:right'),
     binding('layout:rowan-terminal', 'ctrl-space h', 'rowan-spaces.active:pane.split:down'),
+    binding('layout:rowan-terminal', 'ctrl-space shift-h', 'rowan-spaces.active:pane.swap:left'),
+    binding('layout:rowan-terminal', 'ctrl-space shift-j', 'rowan-spaces.active:pane.swap:down'),
+    binding('layout:rowan-terminal', 'ctrl-space shift-l', 'rowan-spaces.active:pane.swap:right'),
     binding('layout:rowan-terminal', 'ctrl-space alt-right', 'rowan-spaces.active:pane.go:right'),
     binding('layout:rowan-terminal', 'ctrl-space alt-down', 'rowan-spaces.active:pane.go:down'),
+    binding('mod:rowan-navigate', 'h', 'rowan-navigate.pane-left'),
+    binding('mod:rowan-navigate', 'j', 'rowan-navigate.pane-down'),
+    binding('mod:rowan-navigate', 'k', 'rowan-navigate.pane-up'),
+    binding('mod:rowan-navigate', 'l', 'rowan-navigate.pane-right'),
+    binding('mod:rowan-navigate', 'up', 'rowan-navigate.workspace-up'),
+    binding('mod:rowan-navigate', 'down', 'rowan-navigate.workspace-down'),
   ];
   const {help} = await setup(list, 'rowan-terminal', {panel: true});
   const rendered = text(help.render({}));
   assert.equal((rendered.match(/Focus pane/g) || []).length, 1);
-  assert.match(rendered, /Ctrl\+Space then Alt\+←→↑↓/);
+  assert.match(rendered, /Ctrl\+Space then Alt\+↑↓←→/);
   assert.equal((rendered.match(/Move tab/g) || []).length, 1);
   assert.match(rendered, /Alt\+Shift\+←→/);
-  const splitDown = rendered.indexOf('Split pane down');
-  const splitRight = rendered.indexOf('Split pane right');
-  assert.ok(splitDown >= 0 && splitRight > splitDown);
+  assert.equal((rendered.match(/Split pane/g) || []).length, 1);
+  assert.match(rendered, /Ctrl\+Space then H↓ V→/);
+  assert.equal((rendered.match(/Swap pane/g) || []).length, 1);
+  assert.match(rendered, /Ctrl\+Space then Shift\+J↓ H← L→/);
+  assert.equal((rendered.match(/Pane \(in rowan-navigate mod\)/g) || []).length, 1);
+  assert.match(rendered, /K↑ J↓ H← L→/);
+  assert.match(rendered, /Workspace \(in rowan-navigate mod\)/);
+  assert.match(rendered, /↑↓/);
+  assert.doesNotMatch(rendered, /Split pane down|Focus pane left/);
 });
 
 test('column flow splits tall groups and shares columns with narrow groups', async () => {
@@ -164,8 +179,10 @@ test('column flow splits tall groups and shares columns with narrow groups', asy
   const rows = columns.flatMap(col => col.filter(item => item.type === 'row').map(item => `${item.name}:${item.row}`));
   assert.equal(rows.length, groups.reduce((n, [, list]) => n + list.length, 0));
   assert.ok(columns.filter(col => col.some(item => item.name === 'panes')).length >= 2);
-  const herdsColumn = columns.find(col => col.some(item => item.name === 'herds'));
-  assert.ok(herdsColumn.some(item => item.name === 'workspaces'));
+  assert.ok(columns.some(col => {
+    const names = new Set(col.filter(item => item.type === 'row').map(item => item.name));
+    return names.size >= 2;
+  }));
   assert.ok(columns.some(col => col.some(item => item.type === 'header' && item.continued)));
 });
 test('favorites star persists and favorites-only view compresses the guide', async () => {
