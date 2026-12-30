@@ -31,6 +31,7 @@ export default class Settings extends View {
     this.handle = cx.focus_handle();
     this.picking = null;
     this.initLook();
+    this.initKeybinds();
     this.initHerd();
     this.selectSection(props()?.section ?? "look", cx);
     cx.spawn(async (cx) => {

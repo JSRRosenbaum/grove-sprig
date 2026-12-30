@@ -107,7 +107,8 @@ mock.module("herdr", () => ({
   closeOverlay: (id: string) => overlayChanges.push(["close", id]),
   openOverlay: (spec: unknown) => overlayChanges.push(["open", spec]),
   nextCommand: () => new Promise(() => {}),
-  window: () => ({ platform }),
+  window: () => ({ platform, layout_name: "example" }),
+  keys: () => [{ section: "layout:example", keys: "ctrl-space c", action: "rowan-spaces.active:tab.new" }],
   updates: () => ({ app: {}, core: { version: "0.1.22" } }),
   hc: async (args: string[]) => herdHc ? herdHc(args) : ({ code: 0, stdout: '{"machines":[]}', stderr: "" }),
   exec: async () => {
@@ -619,7 +620,7 @@ test("broken settings.json shows a warning with the current section", async () =
   }
 });
 
-test("Keybinds settings page opens the new keybind guide and resets defaults", () => {
+test("Keybinds settings page embeds the searchable guide and resets defaults", () => {
   const view = new Settings();
   const t = {
     border: "#333", background: "#111", foreground: "#eee", dim: "#aaa", accent: "#abc",
@@ -630,14 +631,10 @@ test("Keybinds settings page opens the new keybind guide and resets defaults", (
   commands.length = 0;
   try {
     const tree = view.keybinds(t);
-    const button = control(tree, "st-keybinds-open");
-    expect(button).toBeDefined();
-    button?.click?.(null, {});
-    expect(commands.at(-1)).toBe("app.help");
-    const whichkey = control(tree, "st-keybinds-whichkey");
-    expect(whichkey).toBeDefined();
-    whichkey?.click?.(null, {});
-    expect(commands.at(-1)).toBe("mod.open");
+    expect(control(tree, "st-keybinds-open")).toBeUndefined();
+    expect(control(tree, "st-keybinds-whichkey")).toBeUndefined();
+    expect(control(tree, "st-keybinds-notation")).toBeDefined();
+    expect(JSON.stringify(tree)).toContain("New tab");
     const reset = control(tree, "st-keybinds-reset");
     expect(reset).toBeDefined();
     reset?.click?.(null, {});
