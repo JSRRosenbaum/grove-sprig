@@ -617,6 +617,26 @@ test("broken settings.json shows a warning with the current section", async () =
   }
 });
 
+test("Keybinds settings page opens the new keybind guide", () => {
+  const view = new Settings();
+  const t = {
+    border: "#333", background: "#111", foreground: "#eee", dim: "#aaa", accent: "#abc",
+    accent_foreground: "#000", control: "#222", controlHover: "#333", subtleBorder: "#444",
+    card: "#222", muted: "#aaa",
+  };
+  record = true;
+  commands.length = 0;
+  try {
+    const tree = view.keybinds(t);
+    const button = control(tree, "st-keybinds-open");
+    expect(button).toBeDefined();
+    button?.click?.(null, {});
+    expect(commands.at(-1)).toBe("app.help");
+  } finally {
+    record = false;
+  }
+});
+
 test("Sprig settings control sidebar and agent display flags", () => {
   for (const key of Object.keys(sprigShared)) delete sprigShared[key];
   const view = new Settings();
