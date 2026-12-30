@@ -6,7 +6,7 @@ A native desktop app with the feel of a terminal workspace: compact project and
 worktree navigation, independent windows, familiar prefix keys, and terminals
 that keep running in **herdr-core** when you close the frontend.
 
-[Download a preview](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-ffb8583) ·
+[Download a preview](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-bbadcafa) ·
 [Setup](#get-sprig) · [Controls](#navigation-and-keys) ·
 [Customization guide](sprig/README.md) · [Development](#build-from-source)
 
@@ -19,7 +19,7 @@ results. The `build` profile connects a second private core on the demo host.*
 > **Development preview, not a stable upstream release.** The current
 > implementation is on [`main`](https://github.com/JSRRosenbaum/grove-sprig/tree/main),
 > rebased onto Herdr 0.1.21. The latest unsigned development package is
-> [`0.1.21-ffb8583`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-ffb8583).
+> [`0.1.21-ffb8583`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-bbadcafa).
 
 ## What makes it Sprig?
 
@@ -93,7 +93,7 @@ the old processes.
 
 ## Get Sprig
 
-Start with the [unsigned development packages](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-ffb8583),
+Start with the [unsigned development packages](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-bbadcafa),
 not the official Herdr updater. Both archives include the new app binary, the
 customization bundle, paired companion binaries, licenses and checksum
 manifests.
@@ -118,7 +118,7 @@ manifests.
 The packages are not release-qualified: repository Actions is disabled, and
 full Windows physical-interaction qualification remains incomplete. Exact
 provenance and exercised checks live in the
-[release notes](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-ffb8583)
+[release notes](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-bbadcafa)
 and [integration record](docs/sprig.md). Do not substitute older test results
 for qualification of a newer binary.
 
