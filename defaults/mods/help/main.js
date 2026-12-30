@@ -1,7 +1,7 @@
 // The keybind list (Herdr's prefix+?), grouped, filterable by typing.
 // Reads keys.json through keys(); edit keys.json to change any of them.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { keys, props, closeOverlay, run, shared, setShared, theme, window } from "herdr";
 
@@ -407,16 +407,72 @@ export default class Help extends View {
       const button = (id, label, hint, action, active = false) => div().id(id).flex_none().h(26).px(7).rounded(6)
         .border_1().border_color(active ? t.accent : t.border).bg(active ? t.selected : t.surface).text_size(11).text_color(t.foreground)
         .cursor_pointer().hover(e => e.bg(t.hover)).tooltip(hint).on_click(action).child(label);
+      const iconButton = (id, icon, hint, action) => div().id(id).flex_none().h(26).w(26).rounded(6)
+        .items_center().justify_center().border_1().border_color(t.border).bg(t.surface)
+        .cursor_pointer().hover(e => e.bg(t.hover)).tooltip(hint).on_click(action)
+        .child(svg(icon).size(14).text_color(t.foreground));
       const cellWidth = text => Math.max(...Array.from(text).map(ch => /[←→↑↓·]/.test(ch) ? 0.82 : 0.62)) * bodySize * Array.from(text).length;
       const measuredWidth = this.bodyWidth > 120 ? this.bodyWidth : 1400;
       const measuredHeight = this.bodyHeight > 48 ? this.bodyHeight : 250;
-      const totalUnits = visible.length + groups.length * 0.65;
-      const unitsPerColumn = Math.max(1, Math.floor(Math.max(48, measuredHeight - 8) / rowHeight));
-      const columnsByHeight = Math.max(1, Math.ceil(totalUnits / unitsPerColumn));
-      const maxColumnsByWidth = Math.max(1, Math.min(6, Math.floor((measuredWidth - 12) / (320 * zoom))));
-      const maxUsefulColumns = Math.max(1, Math.ceil((visible.length + groups.length) / 4));
-      const columnCount = Math.max(1, Math.min(columnsByHeight, maxColumnsByWidth, maxUsefulColumns));
-      const fitLimited = columnsByHeight > maxColumnsByWidth;
+      const headerHeight = Math.max(12, Math.round(groupSize * 1.5));
+      const bodyAvailable = Math.max(40, measuredHeight - 4);
+      const packedHeight = count => flowColumns(groups, count).reduce((max, column) => Math.max(max,
+        column.reduce((sum, item) => sum + (item.type === "header" ? headerHeight : rowHeight) + 1, 0)), 0);
+      const maxColumnsByWidth = Math.max(1, Math.min(6, Math.floor((measuredWidth - 12) / (260 * zoom))));
+      const maxUsefulColumns = Math.max(1, Math.ceil((visible.length + groups.length) / 2));
+      const widthCap = Math.min(maxColumnsByWidth, maxUsefulColumns);
+      let columnCount = 0;
+      for (let candidate = 1; candidate <= widthCap; candidate++) {
+        if (packedHeight(candidate) <= bodyAvailable) { columnCount = candidate; break; }
+      }
+      const fitLimited = columnCount === 0;
+      if (!columnCount) columnCount = widthCap;
+      const columns = flowColumns(groups, columnCount);
+      const bodyContent = visible.length === 0 && favoritesOnly
+        ? div().py(12).text_color(t.dim).child(f ? "No favorites match this filter." : "No favorites yet — star a shortcut with ☆.")
+        : h_flex().items_start().w_full().gap(favoritesOnly ? 14 : Math.round(18 * zoom)).children(
+            columns.filter(column => column.length > 0).map(column => {
+              const rowsInColumn = column.filter(item => item.type === "row").map(item => item.row);
+              const shortcutWidth = Math.ceil(Math.max(...rowsInColumn.map(k => cellWidth(k.shortcut)), 16)) + 10;
+              return v_flex().flex_1().min_w(0).gap(1)
+                .children(column.map(item => {
+                  if (item.type === "header") {
+                    return div().text_size(groupSize).font_medium().text_color(t.dim)
+                      .child(groupTitle(item.name) + (item.continued ? " (cont.)" : ""));
+                  }
+                  const k = item.row;
+                  const rowKey = favoriteKey(k);
+                  const starred = isFavorite(k);
+                  const rowId = `keybind-row-${rowKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+                  const showStar = starred || this.hovered === rowKey;
+                  return h_flex().id(rowId).min_h(rowHeight).items_center().gap(6)
+                    .on_hover((on, cx) => {
+                      if (on) this.hovered = rowKey;
+                      else if (this.hovered === rowKey) this.hovered = null;
+                      cx.notify();
+                    })
+                    .child(div().flex_none().w(starWidth).h(rowHeight).items_center().justify_center()
+                      .when(showStar, e => e.child(div().id(favoriteId(k)).flex_none()
+                        .size_full().items_center().justify_center().cursor_pointer()
+                        .tooltip(starred ? "Remove favorite" : "Favorite shortcut")
+                        .text_size(bodySize).text_color(starred ? t.accent : t.dim)
+                        .hover(e => e.text_color(t.foreground)).on_click(() => toggleFavorite(k))
+                        .child(starred ? "★" : "☆"))))
+                    .child(div().w(shortcutWidth).flex_none().text_size(bodySize).text_color(t.accent).child(k.shortcut))
+                    .child(div().flex_1().min_w(0).text_size(bodySize).text_color(t.foreground).child(rowLabel(k)));
+                }));
+            }),
+          );
+      const body = v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(14).pt(8).pb(6)
+        .on_size_change((size, cx) => {
+          const w = Math.round(size.width), h = Math.round(size.height);
+          if (w !== this.bodyWidth || h !== this.bodyHeight) {
+            this.bodyWidth = w;
+            this.bodyHeight = h;
+            cx.notify();
+          }
+        })
+        .child(bodyContent);
       return v_flex()
         .id("keybinds-panel")
         .track_focus(this.handle)
@@ -429,67 +485,20 @@ export default class Help extends View {
         .size_full().min_h(0)
         .bg(t.popover).text_size(bodySize)
         .when(!layoutName, e => e.child(div().px(14).pt(8).text_color(t.dim).child("Layout unavailable; layout-specific shortcuts are not shown.")))
-        .child(v_flex().flex_1().min_h(0).min_w(0).child(
-          v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(14).pt(8).pb(6)
-            .on_size_change((size, cx) => {
-              const w = Math.round(size.width), h = Math.round(size.height);
-              if (w !== this.bodyWidth || h !== this.bodyHeight) {
-                this.bodyWidth = w;
-                this.bodyHeight = h;
-                cx.notify();
-              }
-            })
-            .child(visible.length === 0 && favoritesOnly
-              ? div().py(12).text_color(t.dim).child(f ? "No favorites match this filter." : "No favorites yet — star a shortcut with ☆.")
-              : v_flex().w_full().gap(4)
-                .when(fitLimited, e => e.child(div().flex_none().text_size(10.5).text_color(t.blocked || t.accent)
-                  .child("Not all keybinds fit — scroll or enlarge the panel.")))
-                .child(h_flex().items_start().w_full().gap(favoritesOnly ? 14 : Math.round(18 * zoom)).children(
-                  flowColumns(groups, columnCount).filter(column => column.length > 0).map(column => {
-                    const rowsInColumn = column.filter(item => item.type === "row").map(item => item.row);
-                    const shortcutWidth = Math.ceil(Math.max(...rowsInColumn.map(k => cellWidth(k.shortcut)), 16)) + 10;
-                    return v_flex().flex_1().min_w(0).gap(1)
-                      .children(column.map(item => {
-                        if (item.type === "header") {
-                          return div().text_size(groupSize).font_medium().text_color(t.dim)
-                            .child(groupTitle(item.name) + (item.continued ? " (cont.)" : ""));
-                        }
-                        const k = item.row;
-                        const rowKey = favoriteKey(k);
-                        const starred = isFavorite(k);
-                        const rowId = `keybind-row-${rowKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-                        const showStar = starred || this.hovered === rowKey;
-                        return h_flex().id(rowId).min_h(rowHeight).items_center().gap(6)
-                          .on_hover((on, cx) => {
-                            if (on) this.hovered = rowKey;
-                            else if (this.hovered === rowKey) this.hovered = null;
-                            cx.notify();
-                          })
-                          .child(div().flex_none().w(starWidth).h(rowHeight).items_center().justify_center()
-                            .when(showStar, e => e.child(div().id(favoriteId(k)).flex_none()
-                              .size_full().items_center().justify_center().cursor_pointer()
-                              .tooltip(starred ? "Remove favorite" : "Favorite shortcut")
-                              .text_size(bodySize).text_color(starred ? t.accent : t.dim)
-                              .hover(e => e.text_color(t.foreground)).on_click(() => toggleFavorite(k))
-                              .child(starred ? "★" : "☆"))))
-                          .child(div().w(shortcutWidth).flex_none().text_size(bodySize).text_color(t.accent).child(k.shortcut))
-                          .child(div().flex_1().min_w(0).text_size(bodySize).text_color(t.foreground).child(rowLabel(k)));
-                      }));
-                  }),
-                )))
-        ))
+        .child(v_flex().flex_1().min_h(0).min_w(0).child(body))
         .child(h_flex().flex_none().min_h(38).py(5).px(14).gap(8).items_center().border_t_1().border_color(t.border)
           .child(h_flex().flex_1().min_w(0).gap(8).items_center()
-            .child(button("keybinds-settings", "Settings", "Open Keybinds settings", () => run("app.settings", { section: "keybinds" })))
             .child(div().flex_none().text_size(13).font_semibold().text_color(t.foreground).child("Keybinds"))
             .child(Input.new(this.input).h(26).w(220).flex_none().px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_size(11.5).text_color(t.foreground)))
-          .child(div().flex_none().text_size(10.5).text_color(t.dim).child(legend))
+          .child(div().flex_none().text_size(10.5).text_color(fitLimited ? (t.blocked || t.accent) : t.dim)
+            .child(fitLimited ? "Not all keybinds fit — scroll or enlarge" : legend))
           .child(h_flex().flex_1().min_w(0).gap(8).items_center().justify_end()
-            .child(button("keybinds-favorites-toggle", favoritesOnly ? "★ Favorites" : "☆ Favorites", "Show favorites only", toggleFavoritesOnly, favoritesOnly))
+            .child(button("keybinds-favorites-toggle", favoritesOnly ? "★" : "☆", favoritesOnly ? "Show all keybinds" : "Show favorites only", toggleFavoritesOnly, favoritesOnly))
             .child(button("keybinds-format", ahk ? "AHK" : "Standard", "Toggle shortcut notation", () => setAhk(!ahk)))
             .child(button("keybinds-zoom-out", "A−", "Smaller key text", () => setZoom(zoom - 0.1)))
             .child(button("keybinds-zoom-reset", `${Math.round(zoom * 100)}%`, "Reset keybind text size", () => setZoom(1)))
-            .child(button("keybinds-zoom-in", "A+", "Larger key text", () => setZoom(zoom + 0.1)))));
+            .child(button("keybinds-zoom-in", "A+", "Larger key text", () => setZoom(zoom + 0.1)))
+            .child(iconButton("keybinds-settings", "mods/workspace-chrome/settings.svg", "Open Keybinds settings", () => run("app.settings", { section: "keybinds" })))));
     }
     return v_flex()
       .id("help")

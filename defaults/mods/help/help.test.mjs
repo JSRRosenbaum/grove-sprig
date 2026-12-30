@@ -22,7 +22,7 @@ async function setup(bindings, layout = 'rowan-terminal', props = {}) {
   }
   const context = vm.createContext({JSON, Set, Map, String, Object, Array});
   const modules = {
-    'gpui-kit': {View: class {}, div: el},
+    'gpui-kit': {View: class {}, div: el, svg: () => el()},
     'gpui-base': {v_flex: el, h_flex: el, InputState: {new: () => ({on() {}, focus() {}, value() { return ''; }})}, Input: {new: el}},
     herdr: {keys: () => bindings, window: () => layout === null ? null : ({layout_name: layout}), props: () => props, closeOverlay() {},
       run: (cmd, args) => calls.push([cmd, args]), shared: key => store[key], setShared: (key, value) => { store[key] = value; }, theme: () => ({})},
