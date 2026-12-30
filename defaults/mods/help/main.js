@@ -415,7 +415,7 @@ export default class Help extends View {
       const measuredWidth = this.bodyWidth > 120 ? this.bodyWidth : 1400;
       const measuredHeight = this.bodyHeight > 48 ? this.bodyHeight : 250;
       const headerHeight = Math.max(12, Math.round(groupSize * 1.5));
-      const bodyAvailable = Math.max(40, measuredHeight - 4);
+      const bodyAvailable = Math.max(40, measuredHeight - 16);
       const packedHeight = count => flowColumns(groups, count).reduce((max, column) => Math.max(max,
         column.reduce((sum, item) => sum + (item.type === "header" ? headerHeight : rowHeight) + 1, 0)), 0);
       const maxColumnsByWidth = Math.max(1, Math.min(6, Math.floor((measuredWidth - 12) / (260 * zoom))));
@@ -473,16 +473,7 @@ export default class Help extends View {
                 }));
             }),
           );
-      const body = v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(14).pt(8).pb(6)
-        .on_size_change((size, cx) => {
-          const w = Math.round(size.width), h = Math.round(size.height);
-          if (w !== this.bodyWidth || h !== this.bodyHeight) {
-            this.bodyWidth = w;
-            this.bodyHeight = h;
-            cx.notify();
-          }
-        })
-        .child(bodyContent);
+      const body = v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(14).pt(8).pb(6).child(bodyContent);
       return v_flex()
         .id("keybinds-panel")
         .track_focus(this.handle)
@@ -495,7 +486,16 @@ export default class Help extends View {
         .size_full().min_h(0)
         .bg(t.popover).text_size(bodySize)
         .when(!layoutName, e => e.child(div().px(14).pt(8).text_color(t.dim).child("Layout unavailable; layout-specific shortcuts are not shown.")))
-        .child(v_flex().flex_1().min_h(0).min_w(0).child(body))
+        .child(v_flex().flex_1().min_h(0).min_w(0)
+          .on_size_change((size, cx) => {
+            const w = Math.round(size.width), h = Math.round(size.height);
+            if (w !== this.bodyWidth || h !== this.bodyHeight) {
+              this.bodyWidth = w;
+              this.bodyHeight = h;
+              cx.notify();
+            }
+          })
+          .child(body))
         .child(h_flex().flex_none().min_h(38).py(5).px(14).gap(8).items_center().border_t_1().border_color(t.border)
           .child(h_flex().flex_1().min_w(0).gap(8).items_center()
             .child(div().flex_none().text_size(13).font_semibold().text_color(t.foreground).child("Keybinds"))
