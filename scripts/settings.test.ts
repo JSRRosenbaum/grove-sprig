@@ -636,10 +636,11 @@ test("Keybinds settings page embeds the searchable guide and resets defaults", (
     expect(control(tree, "st-keybinds-open")).toBeUndefined();
     expect(control(tree, "st-keybinds-whichkey")).toBeUndefined();
     expect(control(tree, "st-keybinds-notation")).toBeDefined();
-    const list = control(tree, "st-keybinds-list");
-    expect(list).toBeDefined();
+    expect(control(tree, "st-keybinds-list")).toBeDefined();
+    const scroll = control(tree, "st-keybinds-scroll");
+    expect(scroll).toBeDefined();
     let stopped = false;
-    list?.wheel?.(null, { stop_propagation() { stopped = true; } });
+    scroll?.wheel?.(null, { stop_propagation() { stopped = true; } });
     expect(stopped).toBe(true);
     expect(JSON.stringify(tree)).toContain("New tab");
     const reset = control(tree, "st-keybinds-reset");
