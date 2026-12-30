@@ -321,6 +321,13 @@ export default class Agents extends View {
     this.migratePins(all, allAgents);
     const shown = focused()?.agent;
     const now = Date.now();
+    const terminalsByAddress = new Map(all.map((k) => [k.address, k]));
+    const liveMeta = new Map();
+    for (const a of list) {
+      const meta = metadata(terminalsByAddress.get(a.address), now);
+      if (meta) liveMeta.set(a.address, meta);
+    }
+    const paneList = panes();
     this.track(list, now);
     this.hold(list);
     const byPriority = sort.id === "priority";
@@ -379,24 +386,29 @@ export default class Agents extends View {
     // A row reads "space \u00b7 detail": the detail is a tab someone named or the
     // agent's own title, never an automatic tab number unless two rows would
     // otherwise read the same.
-    const tabs = spaces().flatMap(s => s.tabs);
+    const tabs = new Map();
+    for (const s of spaces()) for (const tab of s.tabs) tabs.set(tab.id, tab);
     const label = (a) => {
-      const tab = tabs.find(tab => tab.id === a.tab);
-      const live = metadata(all.find(k => k.address === a.address), now);
-      const raw = (typeof live?.title === "string" && live.title) || (tab ? title(tab, lead(tab)) : a.title || a.program?.name || "");
+      const tab = tabs.get(a.tab);
+      const live = liveMeta.get(a.address);
+      const raw = (typeof live?.title === "string" && live.title) || (tab ? title(tab, lead(tab, paneList)) : a.title || a.program?.name || "");
       // The machine heading above the rows carries the hostname; an id like
       // `nix/tb88425372e98f4f` never fits the row, and the prefix hides the
       // part that matters. Show the id alone.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       return machine && raw.startsWith(`${machine}/`) ? a.address.split("/").pop() : raw;
     };
+    const labels = new Map(list.map((a) => [a.address, label(a)]));
     const spaceCounts = new Map();
     for (const a of list) spaceCounts.set(a.space, (spaceCounts.get(a.space) ?? 0) + 1);
-    const detail = new Map(list.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
+    const detail = new Map(list.map((a) => {
+      const text = labels.get(a.address);
+      return [a.address, /^\d+$/.test(text) ? null : text];
+    }));
     const seen = {};
     for (const a of list) { const k = `${scope?.labels?.[a.space] ?? a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
     for (const a of list) {
-      if (detail.get(a.address) == null && seen[`${scope?.labels?.[a.space] ?? a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
+      if (detail.get(a.address) == null && seen[`${scope?.labels?.[a.space] ?? a.space_name}\u0000`] > 1) detail.set(a.address, labels.get(a.address));
     }
 
     const row = (a, i, subs = []) => {
@@ -441,10 +453,11 @@ export default class Agents extends View {
       const single = spaceCounts.get(a.space) === 1;
       const full = byPriority || isPinned || single;
       const tag = scope?.labels?.[a.space] || null;
-      const titleName = single ? a.space_name || tag || label(a) : null;
-      const name = full ? tag || a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const labelText = labels.get(a.address);
+      const titleName = single ? a.space_name || tag || labelText : null;
+      const name = full ? tag || a.space_name || labelText : more ?? (/^\d+$/.test(labelText) ? a.program?.name || labelText : labelText);
       const tagName = single && tag && tag !== titleName ? tag : null;
-      const info = shared("rowan.agents.details") === false ? [] : metadataLines(metadata(all.find(k => k.address === a.address), now));
+      const info = shared("rowan.agents.details") === false ? [] : metadataLines(liveMeta.get(a.address));
       const detailsLine = info.join(" · ");
       const secondary = single ? [] : [full && more ? more : null, detailsLine || null].filter(Boolean);
       const line = h_flex()

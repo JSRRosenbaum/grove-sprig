@@ -289,6 +289,25 @@ test("a space with one agent renders as one space-title row; multi-agent spaces 
   }
 });
 
+test("agent rows resolve tab labels from one pane snapshot per render", () => {
+  let paneReads = 0;
+  const backend = { spaces: [{ id: "a", tabs: [{ id: "ta", name: "Tab A", named: true }] }] };
+  Object.defineProperty(backend, "panes", { get() { paneReads++; return []; } });
+  const h = host({
+    "rowan.sidebar.scope": { spaceIds: ["a"], labels: { a: "wA" } },
+    "rowan.agents.collapsed": false, "agents.sort": "grouped",
+  }, new Map(), backend);
+  h.setAgents([
+    { address: "t1", pane: "p1", space: "a", space_name: "Alpha", tab: "ta", title: "One", status: "working", seq: 1 },
+    { address: "t2", pane: "p2", space: "a", space_name: "Alpha", tab: "ta", title: "Two", status: "idle", seq: 2 },
+  ]);
+  h.setTerminals([{ address: "t1", state: "live", labels: {} }, { address: "t2", state: "live", labels: {} }]);
+  h.render();
+  assert.equal(paneReads, 1);
+  h.render();
+  assert.equal(paneReads, 2);
+});
+
 test("legacy pins wait for matching live agents and never override a shared decision", () => {
   const storage = new Map([["pins", JSON.stringify(["local", "remote/offline", "other"])]]);
   const h = host({ "rowan.sidebar.scope": { spaceIds: ["a"], labels: {} } }, storage);
