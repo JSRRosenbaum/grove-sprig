@@ -403,7 +403,7 @@ export default class Help extends View {
       const bodySize = 12 * zoom;
       const groupSize = 11 * zoom;
       const rowHeight = (favoritesOnly ? 21 : 23) * zoom;
-      const starWidth = Math.ceil(bodySize * 1.9);
+      const starWidth = Math.ceil(bodySize * 1.5);
       const button = (id, label, hint, action, active = false) => div().id(id).flex_none().h(26).px(7).rounded(6)
         .border_1().border_color(active ? t.accent : t.border).bg(active ? t.selected : t.surface).text_size(11).text_color(t.foreground)
         .cursor_pointer().hover(e => e.bg(t.hover)).tooltip(hint).on_click(action).child(label);
@@ -434,7 +434,7 @@ export default class Help extends View {
         : h_flex().items_start().w_full().gap(favoritesOnly ? 14 : Math.round(18 * zoom)).children(
             columns.filter(column => column.length > 0).map(column => {
               const rowsInColumn = column.filter(item => item.type === "row").map(item => item.row);
-              const shortcutWidth = Math.ceil(Math.max(...rowsInColumn.map(k => cellWidth(k.shortcut)), 16)) + 10;
+              const shortcutWidth = Math.ceil(Math.max(...rowsInColumn.map(k => cellWidth(k.shortcut)), 16)) + 6;
               return v_flex().flex_1().min_w(0).gap(1)
                 .children(column.map(item => {
                   if (item.type === "header") {
@@ -446,7 +446,7 @@ export default class Help extends View {
                   const starred = isFavorite(k);
                   const rowId = `keybind-row-${rowKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
                   const showStar = starred || this.hovered === rowKey;
-                  return h_flex().id(rowId).min_h(rowHeight).items_center().gap(6)
+                  return h_flex().id(rowId).min_h(rowHeight).items_center().gap(4)
                     .on_hover((on, cx) => {
                       if (on) this.hovered = rowKey;
                       else if (this.hovered === rowKey) this.hovered = null;
@@ -459,12 +459,12 @@ export default class Help extends View {
                         .text_size(bodySize).text_color(starred ? t.accent : t.dim)
                         .hover(e => e.text_color(t.foreground)).on_click(() => toggleFavorite(k))
                         .child(starred ? "★" : "☆"))))
-                    .child(div().w(shortcutWidth).flex_none().text_size(bodySize).text_color(t.accent).child(k.shortcut))
-                    .child(div().flex_1().min_w(0).text_size(bodySize).text_color(t.foreground).child(rowLabel(k)));
+                    .child(div().w(shortcutWidth).flex_none().truncate().text_size(bodySize).text_color(t.accent).child(k.shortcut))
+                    .child(div().flex_1().min_w(0).truncate().text_size(bodySize).text_color(t.foreground).child(rowLabel(k)));
                 }));
             }),
           );
-      const body = v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(14).pt(8).pb(6).child(bodyContent);
+      const body = v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(10).pt(8).pb(6).child(bodyContent);
       return v_flex()
         .id("keybinds-panel")
         .track_focus(this.handle)
