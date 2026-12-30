@@ -46,6 +46,7 @@ type Rendered = {
   items: (Rendered | string)[];
   id?: string;
   click?: (event: unknown, cx: unknown) => void;
+  wheel?: (event: unknown, cx: unknown) => void;
 };
 
 function recordElement() {
@@ -60,6 +61,7 @@ function recordElement() {
       if (method === "children") return (items: Rendered[]) => { node.items.push(...items); return proxy; };
       if (method === "when") return (yes: boolean, build: (el: Rendered) => void) => { if (yes) build(proxy); return proxy; };
       if (method === "on_click") return (action: Rendered["click"]) => { node.click = action; return proxy; };
+      if (method === "on_scroll_wheel") return (action: Rendered["wheel"]) => { node.wheel = action; return proxy; };
       return () => proxy;
     },
   });
@@ -634,6 +636,11 @@ test("Keybinds settings page embeds the searchable guide and resets defaults", (
     expect(control(tree, "st-keybinds-open")).toBeUndefined();
     expect(control(tree, "st-keybinds-whichkey")).toBeUndefined();
     expect(control(tree, "st-keybinds-notation")).toBeDefined();
+    const list = control(tree, "st-keybinds-list");
+    expect(list).toBeDefined();
+    let stopped = false;
+    list?.wheel?.(null, { stop_propagation() { stopped = true; } });
+    expect(stopped).toBe(true);
     expect(JSON.stringify(tree)).toContain("New tab");
     const reset = control(tree, "st-keybinds-reset");
     expect(reset).toBeDefined();

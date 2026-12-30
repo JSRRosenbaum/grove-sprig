@@ -168,8 +168,9 @@ export const keybindsPage = {
           .child(div().flex_1().min_w(0).child(Input.new(this.keybindInput).h(30).w_full().px(10).rounded(6)
             .border_1().border_color(t.accent).bg(t.background).text_size(12.5).text_color(t.foreground)))
           .child(toggleButton))
-        .child(div().w_full().overflow_y_scrollbar().max_h(460).rounded(8).border_1()
-          .border_color(t.subtleBorder).bg(t.card).p(12).child(list)))
+        .child(div().id("st-keybinds-list").w_full().h(340).overflow_y_scrollbar()
+          .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+          .rounded(8).border_1().border_color(t.subtleBorder).bg(t.card).p(12).child(list)))
       .child(this.group(t, "Keybinds", [
         this.row(t, "Reset defaults", "Restore the shipped default keybindings. Your current keys.json and legacy profile are kept as backups.",
           this.button(t, "st-keybinds-reset", "Reset defaults", () => run("app.reset_keys"))),
