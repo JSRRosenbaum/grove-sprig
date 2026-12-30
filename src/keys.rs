@@ -292,7 +292,15 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
     let originals = SHIPPED_MACOS_KEYS;
     let keys_path = path();
     force_selected_key_profile(&keys_path)?;
-    let text = load_text(&keys_path, DEFAULTS, originals)?;
+    let mut text = load_text(&keys_path, DEFAULTS, originals)?;
+    let tui_marker = keys_path.parent().unwrap_or_else(|| std::path::Path::new(".")).join(TUI_KEYS_MARKER);
+    if !tui_marker.exists() {
+        if let Some(merged) = merge_missing_section(&text, DEFAULTS, "layout:tui")? {
+            std::fs::write(&keys_path, &merged).map_err(|e| e.to_string())?;
+            text = merged;
+        }
+        let _ = std::fs::write(&tui_marker, "tui-layout-keys\n");
+    }
     let metadata = crate::mods::app_dir().join("legacy-keys.json");
     if !metadata.exists() {
         let bindings = parse_scoped(&text, None, cx)?;
@@ -315,6 +323,33 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
 }
 
 const FORCED_KEY_PROFILE_MARKER: &str = ".key-profile-selected-2026-12-30";
+const TUI_KEYS_MARKER: &str = ".tui-layout-keys-20261230";
+
+/// Merge bindings from one shipped section into a personal key file without
+/// replacing any binding the person already has.
+fn merge_missing_section(text: &str, defaults: &str, section: &str) -> Result<Option<String>, String> {
+    let mut current: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let source: serde_json::Value = serde_json::from_str(defaults).map_err(|e| e.to_string())?;
+    let Some(source) = source.get(section).and_then(serde_json::Value::as_object) else {
+        return Ok(None);
+    };
+    let root = current.as_object_mut().ok_or_else(|| "keys.json must contain a JSON object".to_owned())?;
+    let target = root.entry(section).or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    let target = target.as_object_mut().ok_or_else(|| format!("keys.json section {section:?} must be an object"))?;
+    let mut changed = false;
+    for (key, value) in source {
+        if !target.contains_key(key) {
+            target.insert(key.clone(), value.clone());
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(None);
+    }
+    let mut merged = serde_json::to_string_pretty(&current).map_err(|e| e.to_string())?;
+    merged.push('\n');
+    Ok(Some(merged))
+}
 
 /// One-time migration for the selected prefix-free key profile. Existing
 /// personal keys and legacy key metadata are backed up, then replaced so the
@@ -669,6 +704,19 @@ mod tests {
         super::force_selected_key_profile(&keys).unwrap();
         assert_eq!(std::fs::read_to_string(&keys).unwrap(), edited);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tui_layout_keys_merge_without_overwriting_personal_bindings() {
+        let defaults = r#"{"layout:tui":{"ctrl-b":"mod.open:tui","f6":"app.settings"},"global":{"f6":"app.help"}}"#;
+        assert_eq!(super::merge_missing_section(r#"{"global":{"ctrl-x":"app.help"}}"#, defaults, "layout:tui").unwrap().unwrap(), "{\n  \"global\": {\n    \"ctrl-x\": \"app.help\"\n  },\n  \"layout:tui\": {\n    \"ctrl-b\": \"mod.open:tui\",\n    \"f6\": \"app.settings\"\n  }\n}\n");
+        let personal = r#"{"layout:tui":{"ctrl-b":"app.help"},"global":{"f6":"app.settings"}}"#;
+        let merged = super::merge_missing_section(personal, defaults, "layout:tui").unwrap().unwrap();
+        let value: serde_json::Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(value["layout:tui"]["ctrl-b"], "app.help");
+        assert_eq!(value["layout:tui"]["f6"], "app.settings");
+        assert_eq!(value["global"]["f6"], "app.settings");
+        assert_eq!(super::merge_missing_section(defaults, defaults, "layout:tui").unwrap(), None);
     }
 
     #[test]

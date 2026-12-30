@@ -71,8 +71,9 @@ cat > "$L/INSTALL.md" <<EOF
 # Sprig Linux x86-64 — $version ($short)
 
 Unofficial development build of Sprig's native app and customization bundle.
-The app binary embeds the Sprig mods, \`rowan-terminal\` layout and theme. The
-bundled \`bin/herdr-core\` is the previously qualified companion core.
+The app binary embeds the Sprig mods, \`rowan-terminal\` layout and theme, and
+the built-in \`tui\` layout with its TUI mode mod and Gruber Darker Renaissance
+theme. The bundled \`bin/herdr-core\` is the previously qualified companion core.
 
 ## Verify and update
 
@@ -110,7 +111,7 @@ cat > "$L/BUILD_INFO.json" <<EOF
     "rustc": "$rustc_version",
     "zig": "0.16.0",
     "sha256": "$linux_sha",
-    "embedded_frontend": "Sprig mods, rowan-terminal layout and theme compiled into the app binary"
+    "embedded_frontend": "Sprig mods, rowan-terminal layout and theme, and built-in TUI mode layout/mod/theme compiled into the app binary"
   },
   "bundled_companions": {
     "herdr-core": "$core_version",
@@ -143,7 +144,8 @@ cat > "$W/INSTALL.md" <<EOF
 # Sprig Windows x64 — $version ($short)
 
 Unofficial, **unsigned** development build of Sprig for Windows x86-64. The app
-binary embeds the Sprig mods, \`rowan-terminal\` layout and theme. The bundled
+binary embeds the Sprig mods, \`rowan-terminal\` layout and theme, and the built-in
+\`tui\` layout with its TUI mode mod and Gruber Darker Renaissance theme. The bundled
 \`bin/herdr-core.exe\` and ConPTY files are the previously qualified companions.
 
 ## Verify and update
@@ -181,7 +183,7 @@ cat > "$W/BUILD_INFO.json" <<EOF
     "ghostty_build_options": "-Dsimd=false (cross-build workaround on Rowan; Kitty graphics enabled)",
     "sha256": "$win_sha",
     "signed": false,
-    "embedded_frontend": "Sprig mods, rowan-terminal layout and theme compiled into the app binary"
+    "embedded_frontend": "Sprig mods, rowan-terminal layout and theme, and built-in TUI mode layout/mod/theme compiled into the app binary"
   },
   "bundled_companions": {
     "herdr-core": "$core_version",

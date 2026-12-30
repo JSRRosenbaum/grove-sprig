@@ -109,8 +109,9 @@ the core or its programs.
 
 ## Install or update customizations
 
-The app binary embeds the Sprig mods, `rowan-terminal` layout and theme, and
-writes its shipped defaults into the app home on launch. The `sprig/` bundle
+The app binary embeds the Sprig mods, `rowan-terminal` layout and theme, the
+built-in **TUI mode** layout (`tui`, with its mod and Gruber Darker Renaissance
+theme), and writes its shipped defaults into the app home on launch. The `sprig/` bundle
 adds what the binary cannot ship: the legacy key-profile installer, the OMP
 display companion and the worktree runtime.
 

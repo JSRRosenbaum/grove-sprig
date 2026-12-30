@@ -80,3 +80,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 The retained Workthreads runtime directory includes its license.
+
+TUI mode layout and mod (`mods/tui`, `layouts/tui.json`, and the
+`gruber-darker-renaissance` theme) are derived from
+https://github.com/kryptamine/herdr-tui-mode (MIT License,
+Copyright (c) 2026 Alexander Satretdinov). The license is included at
+`defaults/mods/tui/LICENSE`.

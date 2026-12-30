@@ -98,6 +98,7 @@ const THEMES: &[(&str, &str)] = &[
     ("rowan-terminal", include_str!("../defaults/themes/rowan-terminal.json")),
     ("atom-one-dark", include_str!("../defaults/themes/atom-one-dark.json")),
     ("win98", include_str!("../defaults/themes/win98.json")),
+    ("gruber-darker-renaissance", include_str!("../defaults/themes/gruber-darker-renaissance.json")),
     ("catppuccin-mocha", include_str!("../defaults/themes/catppuccin-mocha.json")),
     ("catppuccin-latte", include_str!("../defaults/themes/catppuccin-latte.json")),
     ("gruvbox-dark", include_str!("../defaults/themes/gruvbox-dark.json")),
@@ -136,7 +137,7 @@ const THEMES: &[(&str, &str)] = &[
     ("min-dark", include_str!("../defaults/themes/min-dark.json")),
 ];
 pub const SHIPPED_THEMES: &[&str] = &[
-    "rowan-terminal", "atom-one-dark", "win98",
+    "rowan-terminal", "atom-one-dark", "win98", "gruber-darker-renaissance",
     "catppuccin-mocha", "catppuccin-latte", "gruvbox-dark", "gruvbox-light",
     "tokyo-night", "tokyo-day", "dracula", "nord", "solarized-dark", "solarized-light",
     "monokai", "rose-pine", "everforest-dark", "one-dark", "ayu-dark", "ayu-light",

@@ -195,6 +195,14 @@ that draw panels, menus and dialogs. Save personal layout, mod or key files to
 reload them; a broken edit retains the last good version and reports an error.
 Duplicate shipped layouts/mods before changing their structure.
 
+Built-in layouts include the default `rowan-terminal`, the stock `main`,
+`terminals` and `win98` layouts, and **TUI mode** (`tui`, from
+[kryptamine/herdr-tui-mode](https://github.com/kryptamine/herdr-tui-mode)). Switch
+layouts in **Settings → Look** or with `Ctrl+Shift+L`. TUI mode uses `Ctrl+B` as
+a prefix: it opens a bottom which-key hint and drives prefix, resize and copy
+modes, with the TUI-style spaces sidebar and its Gruber Darker Renaissance theme.
+Switching layouts does not change your default layout, theme or saved settings.
+
 The app's executable and installed state still use `herdr-app`, `rowan-terminal`
 and `rowan-*` names for compatibility. The project name is Sprig; those stable
 runtime IDs are not a second installation.

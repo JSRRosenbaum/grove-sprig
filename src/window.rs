@@ -166,6 +166,7 @@ const LAYOUTS: &[(&str, &str)] = &[
     ("main", include_str!("../defaults/layouts/main.json")),
     ("terminals", include_str!("../defaults/layouts/terminals.json")),
     ("win98", include_str!("../defaults/layouts/win98.json")),
+    ("tui", include_str!("../defaults/layouts/tui.json")),
 ];
 
 /// The layout a window opens on when nothing has chosen one.

@@ -90,6 +90,9 @@ Useful things to try:
 3. Right-click a workspace or terminal for its context menu.
 4. Open **Settings → Sprig** to adjust sidebar text size, footer visibility,
    offline machine tone, agent grouping and agent details.
+5. Try the built-in **TUI mode** layout in **Settings → Look** (or with
+   `Ctrl+Shift+L`): `Ctrl+B` opens a bottom which-key hint for prefix, resize
+   and copy modes, and the sidebar shows the TUI-style space rows.
 
 ## 6. Close, reopen and recover
 
