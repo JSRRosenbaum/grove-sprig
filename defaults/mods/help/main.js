@@ -331,7 +331,7 @@ export default class Help extends View {
     const panel = Boolean(props()?.panel);
     const ahk = shared("help.notation") === "ahk";
     const savedZoom = Number(shared("help.panelZoom"));
-    const zoom = Number.isFinite(savedZoom) ? Math.min(1.6, Math.max(0.8, savedZoom)) : 1;
+    const zoom = Number.isFinite(savedZoom) ? Math.min(1.6, Math.max(0.5, savedZoom)) : 1;
     const f = this.filter.toLowerCase();
     const layoutName = window()?.layout_name;
     const favoriteKey = k => `${k.action}@${k.section}`;
@@ -379,7 +379,7 @@ export default class Help extends View {
     const groupTitle = name => GROUP_TITLE[name] ?? titleCase(name);
     const legend = ahk ? "C Ctrl · A Alt · ↑↓←→" : "↑↓←→";
     const setZoom = value => {
-      setShared("help.panelZoom", Math.round(Math.min(1.6, Math.max(0.8, value)) * 20) / 20);
+      setShared("help.panelZoom", Math.round(Math.min(1.6, Math.max(0.5, value)) * 20) / 20);
       cx.notify();
     };
     const setAhk = value => {
@@ -429,15 +429,6 @@ export default class Help extends View {
       const fitLimited = packedHeight(widthCap) > bodyAvailable * 1.15;
       if (!columnCount) columnCount = widthCap;
       const columns = flowColumns(groups, columnCount);
-      const fitShape = `${visible.length}|${groups.length}|${zoom}|${favoritesOnly}|${f}`;
-      if (fitLimited) {
-        const desired = Math.min(600, Math.ceil(packedHeight(widthCap) + 80));
-        const resizeKey = `${fitShape}|${desired}|${measuredHeight}`;
-        if (desired > measuredHeight + 38 && this.fitResizeKey !== resizeKey) {
-          this.fitResizeKey = resizeKey;
-          run("layout.resize", { id: "keybinds-panel", px: desired });
-        }
-      }
       const bodyContent = visible.length === 0 && favoritesOnly
         ? div().py(12).text_color(t.dim).child(f ? "No favorites match this filter." : "No favorites yet — star a shortcut with ☆.")
         : h_flex().items_start().w_full().gap(favoritesOnly ? 14 : Math.round(18 * zoom)).children(

@@ -634,6 +634,10 @@ test("Keybinds settings page opens the new keybind guide and resets defaults", (
     expect(button).toBeDefined();
     button?.click?.(null, {});
     expect(commands.at(-1)).toBe("app.help");
+    const whichkey = control(tree, "st-keybinds-whichkey");
+    expect(whichkey).toBeDefined();
+    whichkey?.click?.(null, {});
+    expect(commands.at(-1)).toBe("mod.open");
     const reset = control(tree, "st-keybinds-reset");
     expect(reset).toBeDefined();
     reset?.click?.(null, {});

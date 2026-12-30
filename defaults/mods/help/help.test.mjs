@@ -118,6 +118,9 @@ test('panel notation toggle, legend, zoom and readable titles', async () => {
   find(help.render(cx), 'keybinds-zoom-reset').click();
   assert.equal(store['help.panelZoom'], 1);
   assert.match(render(), /100%/);
+  store['help.panelZoom'] = 0.8;
+  find(help.render(cx), 'keybinds-zoom-out').click();
+  assert.equal(store['help.panelZoom'], 0.7);
 });
 
 test('numbered tab shortcuts collapse to one generic row', async () => {
