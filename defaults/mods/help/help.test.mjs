@@ -130,6 +130,28 @@ test('numbered tab shortcuts collapse to one generic row', async () => {
   assert.match(rendered, /Alt\+#/);
 });
 
+test('rows sort by label and arrow families condense to d-pad notation', async () => {
+  const list = [
+    binding('layout:rowan-terminal', 'ctrl-space alt-up', 'rowan-spaces.active:pane.go:up'),
+    binding('layout:rowan-terminal', 'ctrl-space alt-left', 'rowan-spaces.active:pane.go:left'),
+    binding('layout:rowan-terminal', 'alt-shift-right', 'rowan-spaces.active:tab.move:right'),
+    binding('layout:rowan-terminal', 'alt-shift-left', 'rowan-spaces.active:tab.move:left'),
+    binding('layout:rowan-terminal', 'ctrl-space v', 'rowan-spaces.active:pane.split:right'),
+    binding('layout:rowan-terminal', 'ctrl-space h', 'rowan-spaces.active:pane.split:down'),
+    binding('layout:rowan-terminal', 'ctrl-space alt-right', 'rowan-spaces.active:pane.go:right'),
+    binding('layout:rowan-terminal', 'ctrl-space alt-down', 'rowan-spaces.active:pane.go:down'),
+  ];
+  const {help} = await setup(list, 'rowan-terminal', {panel: true});
+  const rendered = text(help.render({}));
+  assert.equal((rendered.match(/Focus pane/g) || []).length, 1);
+  assert.match(rendered, /Ctrl\+Space then Alt\+←→↑↓/);
+  assert.equal((rendered.match(/Move tab/g) || []).length, 1);
+  assert.match(rendered, /Alt\+Shift\+←→/);
+  const splitDown = rendered.indexOf('Split pane down');
+  const splitRight = rendered.indexOf('Split pane right');
+  assert.ok(splitDown >= 0 && splitRight > splitDown);
+});
+
 test('column flow splits tall groups and shares columns with narrow groups', async () => {
   const make = count => Array.from({length: count}, (_, i) => `r${i}`);
   const groups = [

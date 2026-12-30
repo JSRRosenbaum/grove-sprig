@@ -161,6 +161,82 @@ export function flowColumns(groups, count) {
   return out.slice(0, columns);
 }
 
+const DIRECTIONS = ["left", "right", "up", "down"];
+
+const ARROW = { left: "←", right: "→", up: "↑", down: "↓" };
+
+function directionOf(row) {
+  const action = row.action || "";
+  const label = row.label || "";
+  const keys = row.keys || "";
+  for (const dir of DIRECTIONS) {
+    let baseAction = null;
+    if (action.endsWith(`:${dir}`)) baseAction = action.slice(0, -(dir.length + 1));
+    else if (action.endsWith(`-${dir}`)) baseAction = action.slice(0, -(dir.length + 1));
+    if (!baseAction) continue;
+    if (!label.toLowerCase().endsWith(` ${dir}`)) continue;
+    const lastStroke = keys.split(" ").at(-1) || "";
+    if (lastStroke !== dir && !lastStroke.endsWith(`-${dir}`)) continue;
+    return {
+      dir,
+      baseAction,
+      baseLabel: label.slice(0, -(dir.length + 1)).trimEnd(),
+      prefix: keys.slice(0, keys.length - dir.length),
+    };
+  }
+  return null;
+}
+
+// Combine arrow-bound direction families into one compact d-pad row.
+export function condenseDirectional(rows) {
+  const placed = [];
+  const families = new Map();
+  for (const row of rows) {
+    const info = directionOf(row);
+    if (!info) {
+      placed.push({ kind: "row", row });
+      continue;
+    }
+    const key = [row.section, row.group, info.baseAction, info.prefix, info.baseLabel].join("|");
+    let family = families.get(key);
+    if (!family) {
+      family = { kind: "family", info, rows: [] };
+      families.set(key, family);
+      placed.push(family);
+    }
+    family.rows.push({ ...row, direction: info.dir });
+  }
+  const out = [];
+  for (const item of placed) {
+    if (item.kind === "row") {
+      out.push(item.row);
+      continue;
+    }
+    const directions = [...new Set(item.rows.map(row => row.direction))];
+    if (item.rows.length < 2 || directions.length < 2) {
+      out.push(...item.rows);
+      continue;
+    }
+    const ordered = DIRECTIONS.filter(dir => directions.includes(dir));
+    const arrows = ordered.map(dir => ARROW[dir]).join("");
+    const first = item.rows[0];
+    const firstArrow = ARROW[first.direction] || ARROW[item.info.dir];
+    const combinedShortcut = first.shortcut.endsWith(firstArrow)
+      ? first.shortcut.slice(0, -firstArrow.length) + arrows
+      : first.shortcut;
+    out.push({
+      ...first,
+      action: `${item.info.baseAction}:*`,
+      keys: `${item.info.prefix}{${ordered.join(",")}}`,
+      label: item.info.baseLabel,
+      shortcut: combinedShortcut,
+      directions: ordered,
+    });
+  }
+  return out;
+}
+
+
 export default class Help extends View {
   init(_props, cx) {
     this.filter = "";
@@ -191,10 +267,18 @@ export default class Help extends View {
       label: k.action === "rowan-spaces.prefix-cancel" && !k.keys.includes(" ") ? "Prefix" : describe(k.action)[1],
       shortcut: shortcut(k.keys, ahk),
     })).filter(k => !f || `${k.keys} ${k.shortcut} ${k.label} ${k.action} ${k.section}`.toLowerCase().includes(f));
-    const visible = favoritesOnly ? all.filter(k => favorites.has(favoriteKey(k))) : all;
-    const groups = GROUPS.map(([name]) => [name, visible.filter(k => k.group === name)])
-      .filter(([, rows]) => rows.length > 0);
+    const condensed = condenseDirectional(all);
+    const visible = favoritesOnly ? condensed.filter(k => favorites.has(favoriteKey(k))) : condensed;
     const rowLabel = k => k.label + (k.section.startsWith("mod:") ? ` (in ${k.section.slice(4)} mod)` : k.section === "terminal" ? " (terminal)" : "");
+    const sortLabel = k => rowLabel(k).toLowerCase();
+    const groups = GROUPS.map(([name]) => [name, visible.filter(k => k.group === name)
+      .sort((a, b) => {
+        const al = sortLabel(a), bl = sortLabel(b);
+        if (al !== bl) return al < bl ? -1 : 1;
+        if (a.shortcut !== b.shortcut) return a.shortcut < b.shortcut ? -1 : 1;
+        return 0;
+      })])
+      .filter(([, rows]) => rows.length > 0);
     const groupTitle = name => GROUP_TITLE[name] ?? titleCase(name);
     const legend = ahk ? "C Ctrl · A Alt · ←→↑↓" : "←→↑↓";
     const setZoom = value => {
