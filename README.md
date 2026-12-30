@@ -19,7 +19,7 @@ results. The `build` profile connects a second private core on the demo host.*
 > **Development preview, not a stable upstream release.** The current
 > implementation is on [`main`](https://github.com/JSRRosenbaum/grove-sprig/tree/main),
 > rebased onto Herdr 0.1.21. The latest unsigned development package is
-> [`0.1.21-ffb8583`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-bbadcafa).
+> [`0.1.21-bbadcafa`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-bbadcafa).
 
 ## What makes it Sprig?
 
