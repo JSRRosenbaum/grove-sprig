@@ -429,14 +429,13 @@ export default class Help extends View {
       if (!columnCount) columnCount = widthCap;
       const columns = flowColumns(groups, columnCount);
       const fitShape = `${visible.length}|${groups.length}|${zoom}|${favoritesOnly}|${f}`;
-      if (fitLimited && this.fitShape !== fitShape) {
-        const desired = Math.min(600, Math.ceil(packedHeight(widthCap) + 52));
-        if (desired > measuredHeight + 38) {
-          this.fitShape = fitShape;
+      if (fitLimited) {
+        const desired = Math.min(600, Math.ceil(packedHeight(widthCap) + 80));
+        const resizeKey = `${fitShape}|${desired}|${measuredHeight}`;
+        if (desired > measuredHeight + 38 && this.fitResizeKey !== resizeKey) {
+          this.fitResizeKey = resizeKey;
           run("layout.resize", { id: "keybinds-panel", px: desired });
         }
-      } else if (!fitLimited) {
-        this.fitShape = fitShape;
       }
       const bodyContent = visible.length === 0 && favoritesOnly
         ? div().py(12).text_color(t.dim).child(f ? "No favorites match this filter." : "No favorites yet — star a shortcut with ☆.")
