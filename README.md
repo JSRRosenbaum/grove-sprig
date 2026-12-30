@@ -6,7 +6,7 @@ A native desktop app with the feel of a terminal workspace: compact project and
 worktree navigation, independent windows, familiar prefix keys, and terminals
 that keep running in **herdr-core** when you close the frontend.
 
-[Download a preview](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee) ·
+[Download a preview](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-5530c75) ·
 [Setup](#get-sprig) · [Controls](#navigation-and-keys) ·
 [Customization guide](sprig/README.md) · [Development](#build-from-source)
 
@@ -19,7 +19,7 @@ results. The `build` profile connects a second private core on the demo host.*
 > **Development preview, not a stable upstream release.** The current
 > implementation is on [`main`](https://github.com/JSRRosenbaum/grove-sprig/tree/main),
 > rebased onto Herdr 0.1.21. The latest unsigned development package is
-> [`0.1.21-f063bee`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee).
+> [`0.1.21-5530c75`](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-5530c75).
 
 ## What makes it Sprig?
 
@@ -89,7 +89,7 @@ fresh shells; they do not magically resume the old processes.
 
 ## Get Sprig
 
-Start with the [unsigned development packages](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee),
+Start with the [unsigned development packages](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-5530c75),
 not the official Herdr updater. Both archives include the new app binary, the
 customization bundle, paired companion binaries, licenses and checksum
 manifests.
@@ -97,7 +97,7 @@ manifests.
 | Package | Requirements and limits |
 | --- | --- |
 | Linux x86-64 archive | glibc **2.44+**, system graphics/font libraries and Python 3.11+. Not a generic NixOS or portable older-distribution package. |
-| Windows x64 ZIP | Python 3.11+; unsigned preview. Built on Rowan while Ash was offline with Ghostty SIMD disabled; deployed and version-verified on Lappy. Keep ConPTY files in relative locations. |
+| Windows x64 ZIP | Python 3.11+; unsigned preview. Built on Rowan while Ash was offline with Ghostty SIMD disabled; Windows deployment pending Lappy reconnect. Keep ConPTY files in relative locations. |
 | macOS / ARM | No downloadable build in this preview. |
 
 1. Extract to a **new, versioned directory**, preserving the working installation.
@@ -114,7 +114,7 @@ manifests.
 The packages are not release-qualified: repository Actions is disabled, and
 full Windows physical-interaction qualification remains incomplete. Exact
 provenance and exercised checks live in the
-[release notes](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-f063bee)
+[release notes](https://github.com/JSRRosenbaum/grove-sprig/releases/tag/sprig-0.1.21-5530c75)
 and [integration record](docs/sprig.md). Do not substitute older test results
 for qualification of a newer binary.
 
