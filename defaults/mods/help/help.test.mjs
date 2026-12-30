@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 
 async function setup(bindings, layout = 'rowan-terminal', props = {}) {
   const calls = [];
+  const store = {};
   function el() {
     const state = {items: []}; let proxy;
     proxy = new Proxy(state, {get(t, p) {
@@ -21,7 +22,8 @@ async function setup(bindings, layout = 'rowan-terminal', props = {}) {
   const modules = {
     'gpui-kit': {View: class {}, div: el},
     'gpui-base': {v_flex: el, h_flex: el, InputState: {new: () => ({on() {}, focus() {}, value() { return ''; }})}, Input: {new: el}},
-    herdr: {keys: () => bindings, window: () => layout === null ? null : ({layout_name: layout}), props: () => props, closeOverlay() {}, run: (cmd, args) => calls.push([cmd, args]), theme: () => ({})},
+    herdr: {keys: () => bindings, window: () => layout === null ? null : ({layout_name: layout}), props: () => props, closeOverlay() {},
+      run: (cmd, args) => calls.push([cmd, args]), shared: key => store[key], setShared: (key, value) => { store[key] = value; }, theme: () => ({})},
   };
   const main = new vm.SourceTextModule(await readFile(new URL('./main.js', import.meta.url), 'utf8'), {context});
   await main.link(specifier => new vm.SyntheticModule(Object.keys(modules[specifier]), function () {
@@ -30,7 +32,7 @@ async function setup(bindings, layout = 'rowan-terminal', props = {}) {
   await main.evaluate();
   const help = new main.namespace.default();
   help.init({}, {timer: {after() {}}, focus_handle() {}});
-  return {api: main.namespace, help, calls};
+  return {api: main.namespace, help, calls, store};
 }
 
 const binding = (section, keys, action) => ({section, keys, action});
@@ -81,6 +83,32 @@ test('panel mode renders a bottom reference card and closes by hiding the panel'
   help.filter = 'alt+1';
   assert.match(render(), /Alt\+1/);
   assert.doesNotMatch(render(), /Ctrl\+Space/);
+});
+
+test('panel notation toggle, legend, zoom and readable titles', async () => {
+  const list = [
+    binding('layout:rowan-terminal', 'ctrl-space shift-s', 'app.settings'),
+    binding('layout:rowan-terminal', 'ctrl-alt-left', 'rowan-spaces.herd-prev'),
+    binding('layout:rowan-terminal', 'ctrl-alt-down', 'rowan-spaces.workspace-next'),
+  ];
+  const {help, store} = await setup(list, 'rowan-terminal', {panel: true});
+  const cx = {notify() {}};
+  const render = () => text(help.render(cx));
+  const find = (node, id) => typeof node === 'string' ? null : node.id === id ? node : (node.items || []).map(x => find(x, id)).find(Boolean);
+  assert.match(render(), /Workspaces/);
+  assert.match(render(), /Ctrl\+Space then Shift\+S/);
+  assert.match(render(), /← Left/);
+  assert.match(render(), /Standard/);
+  find(help.render(cx), 'keybinds-format').click();
+  assert.equal(store['help.notation'], 'ahk');
+  assert.match(render(), /C\+Space, Shift\+S/);
+  assert.match(render(), /C\+A\+←/);
+  assert.match(render(), /C = Ctrl/);
+  find(help.render(cx), 'keybinds-zoom-in').click();
+  assert.equal(store['help.panelZoom'], 1.1);
+  assert.match(render(), /110%/);
+  find(help.render(cx), 'keybinds-zoom-out').click();
+  assert.equal(store['help.panelZoom'], 1);
 });
 
 test('a standalone mod check shows global keys without inventing an active layout', async () => {

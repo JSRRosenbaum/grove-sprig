@@ -11106,6 +11106,9 @@ export default class Probe extends View { render() { return div().child("probe")
         let terminals = super::default_layout("terminals");
         assert!(terminals.find("tabs").is_some());
         assert!(matches!(terminals.find("main").and_then(|n| n.content()), Some(super::Content::Context { .. })));
+        let rowan = super::default_layout("rowan-terminal");
+        assert!(rowan.find("keybinds-panel").is_some_and(|n| n.hidden));
+        assert!(rowan.find("workspace-body").is_some_and(|n| n.resizable()));
     }
 
     #[test]

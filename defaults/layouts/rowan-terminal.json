@@ -63,6 +63,15 @@
               "window_drag": true
             },
             {
+              "id": "workspace-body",
+              "type": "column",
+              "resizable": true,
+              "divider": {
+                "width": 1,
+                "color": "border"
+              },
+              "children": [
+            {
               "id": "work-body",
               "type": "row",
               "children": [
@@ -142,10 +151,12 @@
                 }
               },
               "size": {
-                "px": 240
+                "px": 280
               },
               "min": 140,
-              "max": 420
+              "max": 600
+            }
+              ]
             }
           ],
           "resizable": false
