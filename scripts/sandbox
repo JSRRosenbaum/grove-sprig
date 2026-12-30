@@ -37,6 +37,9 @@ export HC_SESSION=herdr-app-$name HERDR_APP_HOME=$root/home
 export XDG_STATE_HOME=$root/state
 # Sounds would play on the real speakers.
 export HERDR_APP_NO_SOUND=1
+# Sandboxes are intentionally session-owned windows, even when a test runner
+# invoked from an agent session.
+export HERDR_APP_ALLOW_AGENT_LAUNCH=1
 
 # The private X display, once started (Weston picks the number).
 if [[ -f $root/display ]]; then export DISPLAY=$(cat "$root/display"); fi

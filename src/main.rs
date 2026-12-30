@@ -100,6 +100,30 @@ fn link_check_path(args: &[String]) -> Option<&std::path::Path> {
     (!path.starts_with('-') && paths.next().is_none()).then(|| std::path::Path::new(path))
 }
 
+/// Environment markers set by OMP/tool runners when a command is a child of an
+/// agent session. A desktop app started there inherits the session lifetime:
+/// ending the session sends SIGHUP and can take the window (and its side
+/// effects) with it.
+fn agent_launch_blocker(mut env: impl FnMut(&str) -> Option<std::ffi::OsString>) -> Option<&'static str> {
+    if env("HERDR_APP_ALLOW_AGENT_LAUNCH").is_some_and(|value| value == "1") {
+        return None;
+    }
+    ["OMP_BASH_SESSION", "OMP_DAEMON_RESUME", "PI_TOOL_CALL_ID", "OMPCODE"]
+        .into_iter()
+        .find(|key| env(key).is_some_and(|value| !value.is_empty()))
+}
+
+fn refuse_agent_session_launch(owner: &str) {
+    eprintln!(
+        "herdr-app: refusing to open a window from an agent/tool session ({owner} is set).\n\
+         A window started there can receive SIGHUP and disappear when that session ends.\n\
+         Start Sprig from the desktop launcher instead. If a tool must start it, launch it\n\
+         detached from the tool session (for example with systemd-run --user on Linux).\n\
+         Set HERDR_APP_ALLOW_AGENT_LAUNCH=1 only for an intentional session-owned test window."
+    );
+    std::process::exit(1);
+}
+
 fn prepare_wsl_check() -> Result<(), String> {
     if !cfg!(windows) || !settings::path().try_exists().map_err(|e| e.to_string())? { return Ok(()); }
     let Ok(choices) = settings::load_connection_choices() else { return Ok(()) };
@@ -165,6 +189,10 @@ fn main() {
             eprint!("herdr-app: unknown argument {other:?}\n\n{HELP}");
             std::process::exit(2);
         }
+    }
+
+    if let Some(owner) = agent_launch_blocker(|key| std::env::var_os(key)) {
+        refuse_agent_session_launch(owner);
     }
 
     #[cfg(target_os = "macos")]
@@ -331,4 +359,25 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
             cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))
                 .expect("cannot open the Herdr window");
             cx.activate(true);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    #[test]
+    fn agent_session_launch_is_refused_unless_explicitly_allowed() {
+        let env = |name: &str| match name {
+            "OMPCODE" => Some(OsString::from("1")),
+            "OMP_BASH_SESSION" => Some(OsString::from("session@pid")),
+            "HERDR_APP_ALLOW_AGENT_LAUNCH" => Some(OsString::from("0")),
+            _ => None,
+        };
+        assert_eq!(super::agent_launch_blocker(env), Some("OMP_BASH_SESSION"));
+        assert_eq!(
+            super::agent_launch_blocker(|name| name.eq("HERDR_APP_ALLOW_AGENT_LAUNCH").then(|| OsString::from("1"))),
+            None
+        );
+        assert_eq!(super::agent_launch_blocker(|_| None), None);
+    }
 }

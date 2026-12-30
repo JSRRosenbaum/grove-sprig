@@ -44,6 +44,13 @@ new versioned `~/.local/share/herdr-app-builds/sprig-<short>/` directory and
 repoint `~/.local/bin/herdr-app`). Reopen only the frontend; terminals and
 agents stay in `herdr-core`.
 
+Start the window from the desktop launcher or a desktop shortcut. Never launch
+it from inside an agent tool/session or a named service: the window would
+inherit that session's lifetime and can receive `SIGHUP` when the session ends.
+Sprig refuses bare launches from OMP/tool-session environments; use the
+[detached `systemd-run` example](GETTING-STARTED.md#2-start-the-window-from-your-desktop)
+if a tool must open it.
+
 ### Windows x64
 
 The ZIP has `bin\herdr-app.exe`, `bin\herdr-core.exe`, ConPTY support files,

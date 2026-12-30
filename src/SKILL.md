@@ -20,6 +20,20 @@ prints the built-in command list even without an open window. Do not launch bare
 signal or restart the person's app or core. A window closing does not kill
 its terminals.
 
+**Never launch the GUI as a tool/session child or named service.** A window
+started from an agent tool session inherits that session's lifetime and gets
+`SIGHUP` when the session ends, which closes the window unexpectedly. Sprig
+refuses bare launches when OMP/tool-session markers (`OMP_BASH_SESSION`,
+`OMP_DAEMON_RESUME`, `PI_TOOL_CALL_ID`, `OMPCODE`) are inherited. Ask the
+person to start Sprig from their desktop launcher. If a tool must open it,
+start a detached user service instead, for example on Linux:
+
+```sh
+systemd-run --user --collect --same-dir \
+  --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XDG_RUNTIME_DIR \
+  --setenv=DBUS_SESSION_BUS_ADDRESS /path/to/herdr-app
+```
+
 `app.check_updates` checks for newer releases on demand, even when automatic
 checks are off. When Settings → Updates finds a version available, use
 `app.download_update` to stage it and `app.update` to restart into it.

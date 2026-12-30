@@ -214,6 +214,23 @@ herdr-app commands
 ```
 
 An ambiguous or unavailable window target fails rather than guessing.
+
+**Never start the window from an agent tool/session or a named service.** That
+would make the window a child of the agent session: when the session ends, it
+receives `SIGHUP` and can close unexpectedly. Sprig refuses bare window launches
+when OMP/tool-session markers are inherited. Ask the person to open Sprig from
+their desktop launcher. If a tool must start it, use an independent user
+service (Linux example):
+
+```sh
+systemd-run --user --collect --same-dir \
+  --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XDG_RUNTIME_DIR \
+  --setenv=DBUS_SESSION_BUS_ADDRESS /path/to/herdr-app
+```
+
+Closing a window does not stop the core's terminals either way; the session
+ownership only risks the window itself.
+
 [Command reference](docs/commands.md) · [Layouts and mods](docs/mods.md)
 
 ## Build from source

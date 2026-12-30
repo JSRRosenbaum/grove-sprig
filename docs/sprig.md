@@ -2,6 +2,26 @@
 
 Canonical source: https://github.com/JSRRosenbaum/grove-sprig (`main`).
 
+## Agent launch guard and selected key profile — 2026-12-30
+
+A window launched from an agent/tool session or named service inherits that
+session's lifetime: when the session ends the app can receive `SIGHUP` and
+close. `defaults/keys.json` now ships Rowan's selected prefix-free key profile
+(`Alt+1…9` tabs, `Ctrl+1…9` spaces, `Alt+Left/Right` tabs, `Alt+Up/Down`
+spaces, `Alt+H/J/K/L` panes, `Alt+Enter`/`Alt+Shift+Enter` splits,
+`Alt+Esc` pane close, `Ctrl+Alt+Arrow` pane focus, `Alt+Shift+Up/Down` agents,
+plus `Ctrl+Shift+A` archive and `Ctrl+Shift+I` pane reference). Untouched
+`v0.1.21` shipped key files migrate byte-for-byte; edited personal profiles are
+preserved.
+
+Bare window launches from OMP/tool sessions (`OMP_BASH_SESSION`,
+`OMP_DAEMON_RESUME`, `PI_TOOL_CALL_ID`, `OMPCODE`) now refuse with a clear
+message instead of creating a session-owned window. `HERDR_APP_ALLOW_AGENT_LAUNCH=1`
+is reserved for intentional session-owned test windows; test sandboxes and the
+benchmark runner set it explicitly. Documentation and agent guidance point to
+the desktop launcher, or `systemd-run --user` for a deliberately detached
+window.
+
 ## Upstream master rebase — 2026-12-29
 
 The Sprig frontend was rebased onto upstream Herdr app `master` `51704c8`

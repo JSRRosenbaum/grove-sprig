@@ -2,7 +2,7 @@
 //!
 //! ```json
 //! {
-//!   "global":   { "ctrl-shift-t": "tab.new", "ctrl-1": "tab.select:1" },
+//!   "global":   { "ctrl-shift-t": "tab.new", "ctrl-1": "space.select:1" },
 //!   "terminal": { "ctrl-left": "send:\u001bb", "ctrl-shift-t": "terminal" },
 //!   "layout:terminals": { "ctrl-]": "space.next" },
 //!   "mod:editor": { "ctrl-s": "editor.save" }
@@ -97,6 +97,7 @@ const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.4-keys.json"),
     include_str!("keys/shipped/v0.1.5-keys.json"),
     include_str!("keys/shipped/v0.1.12-keys.json"),
+    include_str!("keys/shipped/v0.1.21-keys.json"),
 ];
 #[cfg(any(target_os = "macos", test))]
 const SHIPPED_MACOS_KEYS: &[&str] = &[

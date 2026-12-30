@@ -18,7 +18,29 @@ incompatible, the setup screen offers to install or update it, or lets you pick
 a specific `herdr-core` binary. Updating the core keeps its terminals running.
 See [INSTALL.md](INSTALL.md#first-launch-and-herdr-core) for the details.
 
-## 2. Open the first workspace
+## 2. Start the window from your desktop
+
+Launch Sprig from the desktop application launcher (or a desktop shortcut),
+not from an agent tool, a terminal owned by an agent, or a named background
+service. A window started inside an agent session inherits that session's
+lifetime: when the session ends it can receive `SIGHUP` and close. Sprig
+refuses bare launches from OMP/tool-session environments with a message
+pointing back here.
+
+Closing the frontend never stops the terminals running in `herdr-core`; this
+is only about keeping the window itself alive. If a tool must start a window,
+detach it into an independent user service, for example on Linux:
+
+```sh
+systemd-run --user --collect --same-dir \
+  --setenv=DISPLAY --setenv=WAYLAND_DISPLAY --setenv=XDG_RUNTIME_DIR \
+  --setenv=DBUS_SESSION_BUS_ADDRESS /path/to/herdr-app
+```
+
+On Windows, launch from the Start menu, taskbar, or a desktop shortcut. Do not
+start `herdr-app.exe` from a command running inside an agent session.
+
+## 3. Open the first workspace
 
 The first-run Welcome overlay introduces the layout. Dismiss it when you are
 ready, then create a workspace with the **+** control beside the tabs, or from
@@ -34,7 +56,7 @@ saves the workspace's tabs, sessions and captured terminal output to the
 Archive before ending its terminals. A pane or tab close ends its terminals;
 closing only the frontend window does not.
 
-## 3. Add another machine
+## 4. Add another machine
 
 Open **Settings → Machines** (or **Settings → Your herd** when the herd feature
 is enabled) and choose **Add a machine** / **Set up**. You can import an SSH
@@ -45,7 +67,7 @@ From a terminal, `hc machine ls` shows the machine profiles the core knows.
 Sprig remembers each workspace's machine; it is shown under the sidebar
 heading and in the workspace archive.
 
-## 4. Learn the controls
+## 5. Learn the controls
 
 Sprig supports both its shipped profile and imported legacy Herdr keys. Use
 the **Keys** control at the bottom of the sidebar (or the command palette) to
@@ -53,10 +75,13 @@ open the searchable key guide. The guide reflects the effective bindings for
 the focused machine/profile, so it is the source of truth rather than a
 memorized shortcut list.
 
-The shipped profile includes a prefix chord for workspace/tab/pane navigation
-and `Ctrl+Shift+A` for the workspace archive. If you imported a legacy profile,
-expect its prefix and custom commands; type `/` in the key guide to filter the
-bindings.
+The shipped profile is prefix-free: `Ctrl+1…9` selects a workspace,
+`Alt+1…9` a tab, `Alt+Up/Down` moves between workspaces, `Alt+Left/Right`
+switches tabs, `Alt+H/J/K/L` focuses a pane, `Alt+Enter` / `Alt+Shift+Enter`
+splits down/right, `Alt+Esc` closes a pane, `Ctrl+Alt+Arrow` focuses panes
+across the layout, `Alt+Shift+Up/Down` navigates agents, and `Ctrl+Shift+A`
+opens the workspace archive. If you imported a legacy profile, expect its
+prefix and custom commands; type `/` in the key guide to filter the bindings.
 
 Useful things to try:
 
@@ -66,7 +91,7 @@ Useful things to try:
 4. Open **Settings → Sprig** to adjust sidebar text size, footer visibility,
    offline machine tone, agent grouping and agent details.
 
-## 5. Close, reopen and recover
+## 6. Close, reopen and recover
 
 Closing the frontend leaves its programs in `herdr-core`. Launch `herdr-app`
 again to open a new independent window on the same workspaces. A second window
@@ -77,7 +102,7 @@ Sprig does not pretend a killed process is still running. Closed workspaces
 remain searchable in the archive. If you need to return to the default screen,
 use **Settings → Look** or the app reset command.
 
-## 6. Make it yours
+## 7. Make it yours
 
 The shipped sidebar, layout, themes and mods are part of the app build; a
 release is one coherent artifact. See the

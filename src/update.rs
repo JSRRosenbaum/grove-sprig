@@ -843,8 +843,7 @@ fn relaunch_expected(expected: Option<&str>) -> bool {
     let open = if bundle { r#"open "$@""# } else { r#"exec "$1""# };
     let script = format!("while kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; {open}");
     let spawned = {
-        use std::os::unix::process::CommandExt;
-        let mut command = Command::new("sh");
+        let mut command = crate::spawn::detached_command("sh");
         if let Some(expected) = expected {
             command.env("HERDR_APP_UPDATE_EXPECTED", expected);
         }
@@ -861,7 +860,6 @@ fn relaunch_expected(expected: Option<&str>) -> bool {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .process_group(0)
             .spawn()
     };
     match spawned {

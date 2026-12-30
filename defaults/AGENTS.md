@@ -75,6 +75,14 @@ screen-recording permission is needed. Herdr must be running; before its
 first frame or during GPU recovery it reports an error instead of a PNG.
 `HERDR_APP_HOME` selects which running window to ask, as with `status`.
 
+Never start the GUI window from an agent tool, a terminal owned by an agent,
+or a named background service. A window started that way inherits the
+session's lifetime: when the session ends it receives `SIGHUP` and can close
+unexpectedly. Sprig refuses bare launches when OMP/tool-session environment
+markers are inherited. Ask the person to use their desktop launcher; if a tool
+must start it, use an independent user service such as `systemd-run --user`
+on Linux (see `GETTING-STARTED.md` and `herdr-app --skill`).
+
 ## The files
 
 | File | What it decides | Applied |
@@ -717,7 +725,7 @@ shortcuts must then be added by hand.
 
 ```json
 {
-  "global":   { "ctrl-shift-t": "tab.new", "ctrl-shift-o": "pane.split:right", "alt-1": "space.select:1" },
+  "global":   { "ctrl-shift-t": "tab.new", "ctrl-shift-o": "pane.split:right", "alt-1": "tab.select:1" },
   "terminal": { "ctrl-shift-c": "terminal.copy", "ctrl-left": "send:\u001bb", "ctrl-1": "terminal" },
   "layout:terminals": { "ctrl-shift-pagedown": "space.next", "ctrl-shift-pageup": "space.prev" },
   "mod:editor": { "ctrl-s": "editor.save" }
