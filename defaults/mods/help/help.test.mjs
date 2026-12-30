@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
-async function setup(bindings, layout = 'rowan-terminal') {
+async function setup(bindings, layout = 'rowan-terminal', props = {}) {
+  const calls = [];
   function el() {
     const state = {items: []}; let proxy;
     proxy = new Proxy(state, {get(t, p) {
       if (p === 'child') return x => { t.items.push(x); return proxy; };
       if (p === 'children') return xs => { t.items.push(...xs); return proxy; };
+      if (p === 'id') return t.id !== undefined ? t.id : id => { t.id = id; return proxy; };
+      if (p === 'on_click') return t.click !== undefined ? t.click : click => { t.click = click; return proxy; };
+      if (p === 'tooltip') return hint => { t.hint = hint; return proxy; };
       if (p in t) return t[p];
       return () => proxy;
     }}); return proxy;
@@ -17,7 +21,7 @@ async function setup(bindings, layout = 'rowan-terminal') {
   const modules = {
     'gpui-kit': {View: class {}, div: el},
     'gpui-base': {v_flex: el, h_flex: el, InputState: {new: () => ({on() {}, focus() {}, value() { return ''; }})}, Input: {new: el}},
-    herdr: {keys: () => bindings, window: () => layout === null ? null : ({layout_name: layout}), props: () => ({}), closeOverlay() {}, theme: () => ({})},
+    herdr: {keys: () => bindings, window: () => layout === null ? null : ({layout_name: layout}), props: () => props, closeOverlay() {}, run: (cmd, args) => calls.push([cmd, args]), theme: () => ({})},
   };
   const main = new vm.SourceTextModule(await readFile(new URL('./main.js', import.meta.url), 'utf8'), {context});
   await main.link(specifier => new vm.SyntheticModule(Object.keys(modules[specifier]), function () {
@@ -26,7 +30,7 @@ async function setup(bindings, layout = 'rowan-terminal') {
   await main.evaluate();
   const help = new main.namespace.default();
   help.init({}, {timer: {after() {}}, focus_handle() {}});
-  return {api: main.namespace, help};
+  return {api: main.namespace, help, calls};
 }
 
 const binding = (section, keys, action) => ({section, keys, action});
@@ -55,6 +59,28 @@ test('guide shows readable guarded actions and filters both shortcut and action'
   assert.match(render(), /Move tab right/); assert.match(render(), /in editor mod/);
   help.filter = 'move tab'; assert.match(render(), /Move tab right/); assert.doesNotMatch(render(), /Focus pane/);
   help.filter = 'ctrl+space'; assert.match(render(), /Focus pane left/); assert.doesNotMatch(render(), /Move tab/);
+});
+
+test('panel mode renders a bottom reference card and closes by hiding the panel', async () => {
+  const list = [
+    binding('layout:rowan-terminal', 'ctrl-space f', 'mod.open:rowan-help'),
+    binding('layout:rowan-terminal', 'alt-1', 'rowan-spaces.active:tab.select:1'),
+  ];
+  const {help, calls} = await setup(list, 'rowan-terminal', {panel: true});
+  const render = () => text(help.render({}));
+  assert.match(render(), /Keybinds/);
+  assert.match(render(), /Ctrl\+Space then F/);
+  assert.match(render(), /Alt\+1/);
+  assert.match(render(), /Select tab 1/);
+  const find = (node, id) => typeof node === 'string' ? null : node.id === id ? node : (node.items || []).map(x => find(x, id)).find(Boolean);
+  const close = find(help.render({}), 'keybinds-close');
+  assert.ok(close);
+  close.click();
+  assert.equal(calls.at(-1)[0], 'layout.hide');
+  assert.equal(calls.at(-1)[1].id, 'keybinds-panel');
+  help.filter = 'alt+1';
+  assert.match(render(), /Alt\+1/);
+  assert.doesNotMatch(render(), /Ctrl\+Space/);
 });
 
 test('a standalone mod check shows global keys without inventing an active layout', async () => {

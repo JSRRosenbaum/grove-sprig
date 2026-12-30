@@ -130,6 +130,22 @@
               ],
               "padding": 0,
               "gap": 0
+            },
+            {
+              "id": "keybinds-panel",
+              "type": "block",
+              "hidden": true,
+              "content": {
+                "mod": "help",
+                "props": {
+                  "panel": true
+                }
+              },
+              "size": {
+                "px": 240
+              },
+              "min": 140,
+              "max": 420
             }
           ],
           "resizable": false

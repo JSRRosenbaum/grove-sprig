@@ -4509,7 +4509,14 @@ impl AppWindow {
                 self.reload_config(window, cx);
             }
             "app.help" => {
-                if self.overlays.iter().any(|o| o.id == "help") {
+                if let Some(panel) = self.chrome_mut().find_mut("keybinds-panel") {
+                    panel.hidden = !panel.hidden;
+                    if self.overlays.iter().any(|o| o.id == "help") {
+                        self.close_overlay("help", window, cx);
+                    }
+                    self.save();
+                    self.sync(window, cx);
+                } else if self.overlays.iter().any(|o| o.id == "help") {
                     self.close_overlay("help", window, cx);
                 } else {
                     let spec = json!({ "mod": "help", "kind": "dialog", "width": 640, "height": 520 });
@@ -11067,6 +11074,28 @@ export default class Probe extends View { render() { return div().child("probe")
         assert!(!super::busy(&rec("done", false, true)), "an agent started from a shell, its turn over");
         assert!(super::busy(&rec("", false, false)), "vim in front of the shell");
         assert!(!super::busy(&rec("", true, false)), "the shell's prompt");
+    }
+
+    #[gpui::test]
+    fn help_toggles_a_docked_keybinds_panel(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        let layout = json!({
+            "id": "root", "type": "column", "children": [
+                { "id": "main", "type": "block", "content": { "mod": "probe" } },
+                { "id": "keybinds-panel", "type": "block", "hidden": true, "size": { "px": 160 },
+                  "content": { "mod": "probe", "props": { "panel": true } } }
+            ]
+        });
+        let js = "import { View, div } from 'gpui-kit'; export default class extends View { render() { return div(); } }";
+        let (view, cx) = open_window(cx, "probe", js, layout);
+        view.update_in(cx, |this, window, cx| {
+            assert!(this.chrome.find("keybinds-panel").unwrap().hidden);
+            this.run("app.help", json!({}), window, cx);
+            assert!(!this.chrome.find("keybinds-panel").unwrap().hidden);
+            assert!(!this.overlays.iter().any(|o| o.id == "help"));
+            this.run("app.help", json!({}), window, cx);
+            assert!(this.chrome.find("keybinds-panel").unwrap().hidden);
+        });
     }
 
     #[test]
