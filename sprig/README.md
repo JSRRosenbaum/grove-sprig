@@ -101,6 +101,15 @@ prevents removal of unrelated files. Existing settings and machine/session state
 are not replaced, and the installer never touches the front-end files the app
 owns. Do not run another installer concurrently.
 
+Updating the frontend binary requires reopening its windows. Quit the frontend
+and reopen it from your desktop launcher; existing terminals and agents stay
+in herdr-core. Do not launch the frontend from an agent terminal, a background
+job, or a session-owned service: the window shares that session's lifetime and
+closes when the session ends. Closing a pane, tab, or space ends its terminals;
+closing the window does not. If the executable path did not change,
+`herdr-app do app.restart` relaunches it in its own session and keeps the
+terminals running.
+
 The installer also clears the retired bundle out of your app home: files an
 earlier installer recorded, plus anything named `mods/rowan-*`,
 `mods/square-dracula-*`, `layouts/rowan-terminal.*` or

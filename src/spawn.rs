@@ -31,17 +31,34 @@ pub fn detached_command(program: impl AsRef<OsStr>) -> Command {
             cmd.process_group(0);
             return cmd;
         }
-        // SAFETY: setsid is async-signal-safe and runs only in the new child.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc::setsid() == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+        in_new_session(&mut cmd);
     }
     cmd
+}
+
+/// A command that always starts a new session on Unix, even without a
+/// terminal. Relaunching the app needs this: it must leave the old shell or
+/// launcher session so a hangup or session cleanup does not reach it.
+pub fn new_session_command(program: impl AsRef<OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = command(program);
+    #[cfg(unix)]
+    in_new_session(&mut cmd);
+    cmd
+}
+
+#[cfg(unix)]
+fn in_new_session(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe and runs only in the new child.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
 }
 
 /// Whether the app has a controlling terminal. Opening it never stops a
@@ -65,6 +82,21 @@ mod tests {
 
     extern "C" fn count_fork() {
         FORKS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A relaunch helper starts in a new session even when the app has no
+    /// terminal, so the old launcher's or shell's hangup cannot reach it.
+    #[test]
+    fn new_session_command_starts_a_new_session() {
+        let mut child = super::new_session_command("sleep").arg("10").stdin(Stdio::null()).spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        // SAFETY: getsid and getpgid only read ids of this process and its child.
+        let (app_session, session, group) = unsafe { (libc::getsid(0), libc::getsid(pid), libc::getpgid(pid)) };
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_ne!(session, app_session, "the command stayed in the app's session");
+        assert_eq!(session, pid, "the command did not lead its own session");
+        assert_eq!(group, pid, "the command does not lead its own process group");
     }
 
     /// With no terminal for a command to open, it starts without forking the

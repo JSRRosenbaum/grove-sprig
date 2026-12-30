@@ -833,7 +833,7 @@ fn relaunch_expected(expected: Option<&str>) -> bool {
     }
 }
 
-/// Opens the app again once this process has exited (after `apply`).
+/// Opens the app again in its own session once this process has exited (after `apply`).
 #[cfg(unix)]
 fn relaunch_expected(expected: Option<&str>) -> bool {
     let root = root();
@@ -843,7 +843,7 @@ fn relaunch_expected(expected: Option<&str>) -> bool {
     let open = if bundle { r#"open "$@""# } else { r#"exec "$1""# };
     let script = format!("while kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; {open}");
     let spawned = {
-        let mut command = crate::spawn::detached_command("sh");
+        let mut command = crate::spawn::new_session_command("sh");
         if let Some(expected) = expected {
             command.env("HERDR_APP_UPDATE_EXPECTED", expected);
         }

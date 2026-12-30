@@ -18,7 +18,9 @@ herdr-app commands    # available commands, arguments and descriptions
 prints the built-in command list even without an open window. Do not launch bare
 `herdr-app` to inspect it: that opens or raises the window. Do not stop,
 signal or restart the person's app or core. A window closing does not kill
-its terminals.
+its terminals, but closing a pane, tab or space ends the terminals in it.
+To load a new frontend build, ask the person to quit and reopen it from the
+desktop launcher.
 
 **Never launch the GUI as a tool/session child or named service.** A window
 started from an agent tool session inherits that session's lifetime and gets
