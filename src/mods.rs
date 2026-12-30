@@ -791,6 +791,10 @@ fn bump_revision(key: &str) {
     });
 }
 
+pub fn keys_changed() {
+    bump_revision("keys");
+}
+
 pub fn publish_layout(layout: &Node) -> bool {
     let v = serde_json::to_value(layout).unwrap_or(Value::Null);
     fn keys(layout: &Value) -> impl Iterator<Item = &String> {
@@ -1717,7 +1721,11 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
         .function("keys", {
             let reads = reads.clone();
             move |_| {
-                REVISIONS.with_borrow(|r| reads.borrow_mut().record("window", r));
+                REVISIONS.with_borrow(|r| {
+                    let mut reads = reads.borrow_mut();
+                    reads.record("window", r);
+                    reads.record("keys", r);
+                });
                 let list = SNAPSHOT.with_borrow(|snapshot| crate::keys::listing_for(
                     snapshot.window["selected_machine"].as_str(),
                     snapshot.window["layout_name"].as_str() == Some("rowan-terminal")));

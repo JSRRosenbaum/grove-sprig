@@ -600,7 +600,7 @@ Close an overlay (default: the top dialog or popup).
 
 ## `app.help`
 
-Toggle the keys dialog.
+Toggle the keybinds panel, or the keybinds dialog in layouts without a panel.
 
 No arguments.
 
@@ -633,7 +633,7 @@ No arguments.
 
 ## `app.settings`
 
-Open Settings. Sections are look, machines, sprig, alerts, updates, about, privacy, and keyboard (macOS only).
+Open Settings. Sections are look, machines, sprig, keybinds, alerts, updates, about, privacy, and keyboard (macOS only).
 
 | Argument | Required |
 |---|---|
@@ -666,6 +666,12 @@ No arguments.
 ## `app.reset`
 
 The escape hatch: set the shown layout and keys aside, back to the default screen.
+
+No arguments.
+
+## `app.reset_keys`
+
+Reset keybindings to the shipped defaults (current keys.json and legacy profile are kept as backups).
 
 No arguments.
 

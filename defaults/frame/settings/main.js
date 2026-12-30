@@ -43,6 +43,7 @@ export default class Settings extends View {
   }
 
   reload(cx) {
+    this.clearLookCaches?.();
     cx.spawn(async (cx) => {
       await this.load();
       cx.notify();
@@ -127,7 +128,7 @@ export default class Settings extends View {
         .child(svg("mods/workspace-chrome/x.svg").size(14)));
   }
 
-  navigation(t, compact) {
+  navigation(t, compact, list = sections()) {
     const u = updates();
     const waiting = Boolean(u.app.ready || (u.app.available && !(u.mode === "auto" && u.app.downloading)) || (u.core.ready && !u.core.managed));
     return v_flex().id("st-nav").flex_none().w(compact ? 144 : 188).h_full().min_h(0)
@@ -140,7 +141,7 @@ export default class Settings extends View {
         .when(Boolean(u.app.version), el => el.child(div().text_size(10.5).font_family(MONO).text_color(t.dim).child(u.app.version))))
       .child(div().id("st-nav-scroll").flex_1().min_h(0).overflow_y_scrollbar()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(v_flex().min_h_full().px(8).pb(8).gap(2).children(sections().map(({ id, title, icon }) => {
+        .child(v_flex().min_h_full().px(8).pb(8).gap(2).children(list.map(({ id, title, icon }) => {
           const selected = id === this.section;
           return h_flex().id("st-s-" + id).relative().h(30).flex_none().gap(9).px(9).items_center()
             .rounded(6).cursor_pointer()
@@ -166,6 +167,7 @@ export default class Settings extends View {
   render(cx) {
     const colors = theme();
     const t = { ...colors, ...palette(colors) };
+    const list = sections();
     const active = Boolean(window()?.active && this.handle.is_focused());
     if (active && !this.active) this.reload(cx);
     this.active = active;
@@ -177,7 +179,7 @@ export default class Settings extends View {
     const member = detail && this.herd?.members?.find(({ key }) => key === detail.key);
     const page = detail ? (member ? this.deviceDetail(t, member) : this.notice(t, "This device is no longer available."))
       : this[this.section ?? "look"](t, cx);
-    const title = detail ? member?.name ?? detail.name : sections().find(({ id }) => id === this.section)?.title ?? "Look";
+    const title = detail ? member?.name ?? detail.name : list.find(({ id }) => id === this.section)?.title ?? "Look";
     const action = !detail && this.section === "machines" ? this.machineHeaderAction(t) : null;
     const scrollId = detail ? "st-detail-body" : "st-body";
     return h_flex().id("settings").track_focus(this.handle).w_full().bg(t.canvas)
@@ -187,7 +189,7 @@ export default class Settings extends View {
         this.dismiss(cx);
         cx.stop_propagation();
       })
-      .child(this.navigation(t, compact))
+      .child(this.navigation(t, compact, list))
       .child(v_flex().id("st-content").flex_1().min_w(0).h_full()
         .child(this.header(t, padding, detail, title, action))
         .child(div().relative().flex_1().min_h(0)

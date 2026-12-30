@@ -184,13 +184,13 @@ export const herdPage = {
     return false;
   },
 
-  machineRow(t, m, localVersion) {
+  machineRow(t, m, localVersion, herd = herdEnabled()) {
     const busy = this.machineBusy[m.name];
     const edit = this.machineEdit?.machine === m.name ? this.machineEdit : null;
     const state = String(m.state ?? "unknown").replace(/[_-]/g, " ");
     const color = ["connected", "online"].includes(m.state) ? t.ansi2 : ["connecting", "reconnecting"].includes(m.state) ? t.working : t.blocked;
     const result = this.machineResults[m.name];
-    const members = herdEnabled() ? this.herd?.members ?? [] : [];
+    const members = herd ? this.herd?.members ?? [] : [];
     const shadow = m.shadows_network && members.find(member => member.name === m.shadows_network);
     const controls = h_flex().max_w_full().flex_wrap().gap(6).items_center();
     if (busy) controls.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)).child(div().text_size(12).text_color(t.muted).child(busy === "update" ? "Updating…" : busy === "rename" ? "Renaming…" : "Removing…"));
@@ -199,7 +199,7 @@ export const herdPage = {
         if (!this.herdBusy) controls.child(this.button(t, `st-switch-${m.name}`, "Switch to herd", (_e, cx) => {
           this.herdAction(["machine", "rm", "--ssh", m.name], cx, "ssh:" + m.name);
         }));
-      } else if (herdEnabled() && this.herd?.admin && !members.some(member => member.name === m.name)) {
+      } else if (herd && this.herd?.admin && !members.some(member => member.name === m.name)) {
         controls.child(this.button(t, `st-add-herd-${m.name}`, "Add to herd", () => this.openMachineAdd("invite", {
           name: m.name, target: m.target, existing: true,
         })));
@@ -546,6 +546,7 @@ export const herdPage = {
     const version = updates().core.version;
     const activeWsl = settings()?.wsl ?? null;
     const selectedWsl = this.person.wsl ?? null;
+    const herd = herdEnabled();
     const hasWsl = window()?.platform === "windows" && (this.wslDistros.length > 0 || Boolean(selectedWsl) || Boolean(activeWsl));
     const connected = Boolean(version);
     const pendingRestart = hasWsl && selectedWsl !== activeWsl;
@@ -561,12 +562,12 @@ export const herdPage = {
           .when(connected, (el) => el.child(statusDot))
       : statusDot;
     const allMachines = this.machineList ?? [];
-    const remote = allMachines.filter(m => !m.temporary && (herdEnabled() || !m.network));
-    if (!herdEnabled()) {
+    const remote = allMachines.filter(m => !m.temporary && (herd || !m.network));
+    if (!herd) {
       const plainRows = [
         this.row(t, "This computer", localAbout, localControl).id("st-local-machine"),
         ...((hasWsl && this.wslListError) || this.settingsErrors?.wsl ? [this.row(t, "WSL", this.wslListError, div(), "wsl")] : []),
-        ...remote.map(m => this.machineRow(t, m, version)),
+        ...remote.map(m => this.machineRow(t, m, version, herd)),
       ];
       const needsFooter = !this.machineList || remote.length === 0 || this.machineError || this.machineNotice;
       const plainFooter = v_flex().w_full().min_h(52).px(16).py(12).gap(8).justify_center()
@@ -597,7 +598,7 @@ export const herdPage = {
       ...remote.filter(m => m.network && !members.some(member => member.key === m.key)).map(m => this.row(t, m.name, "Your herd", div())),
       ...members.filter(m => !m.is_self && m.inbound !== "nobody" && !m.blocked && !hidden.has(m.key)
         && !ssh.some(s => s.shadows_network === m.name)).map(m => this.memberRow(t, m, remote)),
-      ...ssh.map(m => this.machineRow(t, m, version)),
+      ...ssh.map(m => this.machineRow(t, m, version, herd)),
     ];
     const showFooter = (this.machineList === null && !this.machineError)
       || (this.machineList && remote.length === 0)

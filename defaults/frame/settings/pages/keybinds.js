@@ -10,6 +10,12 @@ export const keybindsPage = {
         "Every effective shortcut for the current layout and machine profile.",
         this.primaryButton(t, "st-keybinds-open", "Open key guide", () => run("app.help")),
       ),
-    ], "Opens the new keybind guide overlay. Press Esc to close it."));
+      this.row(
+        t,
+        "Reset defaults",
+        "Restore the shipped default keybindings. Your current keys.json and legacy profile are kept as backups.",
+        this.button(t, "st-keybinds-reset", "Reset defaults", () => run("app.reset_keys")),
+      ),
+    ], "Opens the keybind guide. Reset defaults restores the shipped shortcuts; backups stay beside the files."));
   },
 };

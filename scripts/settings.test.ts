@@ -90,6 +90,8 @@ const overlayChanges: unknown[][] = [];
 let wslList: { code: number; stdout: string; stderr: string } | Error;
 const commands: string[] = [];
 let otherLayouts: Record<string, { title?: string }> = {};
+let layoutCalls = 0;
+let themeList: { name: string; light: boolean; colors: { background: string; terminal_foreground: string } }[] = [];
 const makeElement = () => record ? recordElement() : element;
 let unavailable: Record<string, unknown> = {};
 let herdHc: ((args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>) | undefined;
@@ -100,7 +102,7 @@ mock.module("gpui-base", () => ({
   ScrollHandle: { new: () => ({ release() {} }) }, InputState: { new: makeElement }, Input: { new: makeElement },
 }));
 mock.module("herdr", () => ({
-  theme: () => ({ background: "#17191d", foreground: "#eeeeef", border: "#ffffff18", blocked: "#f0705f" }), themes: () => [], fonts: () => [], settings: () => ({ zoom: 1 }),
+  theme: () => ({ background: "#17191d", foreground: "#eeeeef", border: "#ffffff18", blocked: "#f0705f" }), themes: () => themeList, fonts: () => [], settings: () => ({ zoom: 1, font_family: "Mono", font_size: 14, font_weight: 500, font_weight_bold: 700, theme_light: "light", theme_dark: "dark" }),
   telemetry: () => ({}), playSound: () => {}, props: () => ({ overlay: "settings" }),
   closeOverlay: (id: string) => overlayChanges.push(["close", id]),
   openOverlay: (spec: unknown) => overlayChanges.push(["open", spec]),
@@ -113,7 +115,7 @@ mock.module("herdr", () => ({
     return wslList;
   },
   layout: () => otherLayouts[shown.name] ?? shown,
-  layouts: () => ["example", ...Object.keys(otherLayouts)],
+  layouts: () => { layoutCalls++; return ["example", ...Object.keys(otherLayouts)]; },
   run: (cmd: string, args: { name: string }) => {
     commands.push(cmd);
     if (cmd === "layout.switch") shown.name = args.name;
@@ -617,7 +619,7 @@ test("broken settings.json shows a warning with the current section", async () =
   }
 });
 
-test("Keybinds settings page opens the new keybind guide", () => {
+test("Keybinds settings page opens the new keybind guide and resets defaults", () => {
   const view = new Settings();
   const t = {
     border: "#333", background: "#111", foreground: "#eee", dim: "#aaa", accent: "#abc",
@@ -632,8 +634,40 @@ test("Keybinds settings page opens the new keybind guide", () => {
     expect(button).toBeDefined();
     button?.click?.(null, {});
     expect(commands.at(-1)).toBe("app.help");
+    const reset = control(tree, "st-keybinds-reset");
+    expect(reset).toBeDefined();
+    reset?.click?.(null, {});
+    expect(commands.at(-1)).toBe("app.reset_keys");
   } finally {
     record = false;
+  }
+});
+
+test("Look renders many themes with one layouts snapshot", () => {
+  const themeColor = { background: "#17191d", foreground: "#eeeeef", border: "#ffffff18", blocked: "#f0705f" };
+  const t = {
+    ...palette(themeColor),
+    background: "#17191d", surface: "#222", accent: "#abc", accent_foreground: "#000",
+    chrome: "#111", ansi2: "#0f0", working: "#ff0", solid: "#eee", solid_foreground: "#111",
+  };
+  themeList = Array.from({ length: 40 }, (_, i) => ({
+    name: `theme-${i}`, light: i % 2 === 0,
+    colors: { background: "#111", terminal_foreground: "#fff" },
+  }));
+  layoutCalls = 0;
+  record = true;
+  try {
+    const view = new Settings();
+    view.person = {};
+    view.previews = {};
+    view.previewsOf = "example";
+    view.layoutTitles = {};
+    view.look(t, { spawn() {}, notify() {} });
+    expect(layoutCalls).toBe(1);
+  } finally {
+    record = false;
+    themeList = [];
+    layoutCalls = 0;
   }
 });
 

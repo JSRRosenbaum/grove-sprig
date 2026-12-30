@@ -365,6 +365,29 @@ fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Resu
     Ok(text)
 }
 
+/// Restores the shipped keybindings, setting aside personal keys and any
+/// legacy profile that would otherwise shadow them.
+pub fn reset_defaults() -> Result<(), String> {
+    let keys_path = path();
+    let dir = keys_path.parent().ok_or_else(|| "keys.json has no parent folder".to_owned())?;
+    reset_defaults_in(dir)
+}
+
+fn reset_defaults_in(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    for name in ["keys.json", "legacy-keys.json"] {
+        let existing = dir.join(name);
+        if existing.exists() {
+            let backup = crate::window::aside(&existing, "before-reset");
+            std::fs::rename(&existing, &backup)
+                .map_err(|e| format!("cannot set aside {}: {e}", existing.display()))?;
+        }
+    }
+    let keys_path = dir.join("keys.json");
+    crate::persist::write_atomic(&keys_path, DEFAULTS)
+        .map_err(|e| format!("cannot write {}: {e}", keys_path.display()))
+}
+
 pub fn parse(text: &str, cx: &App) -> Result<Vec<KeyBinding>, String> {
     parse_scoped(text, None, cx)
 }
@@ -642,6 +665,38 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&path).unwrap(), defaults);
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reset_defaults_sets_personal_keys_aside() {
+        let dir = std::env::temp_dir().join(format!(
+            "herdr-keys-reset-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let keys = dir.join("keys.json");
+        let legacy = dir.join("legacy-keys.json");
+        std::fs::write(&keys, r#"{"global":{"f6":"app.help"}}"#).unwrap();
+        std::fs::write(&legacy, r#"{"bindings":{}}"#).unwrap();
+
+        super::reset_defaults_in(&dir).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&keys).unwrap(), super::DEFAULTS);
+        assert!(!legacy.exists(), "legacy profile would shadow the restored defaults");
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert!(names.iter().any(|name| name.starts_with("keys.json.before-reset-")), "{names:?}");
+        assert!(names.iter().any(|name| name.starts_with("legacy-keys.json.before-reset-")), "{names:?}");
+        let key_backup = names.iter().find(|name| name.starts_with("keys.json.before-reset-")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(key_backup)).unwrap(), r#"{"global":{"f6":"app.help"}}"#);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

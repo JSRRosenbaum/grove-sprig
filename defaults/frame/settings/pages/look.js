@@ -21,8 +21,15 @@ export const lookPage = {
     this.previews = Object.create(null);
     this.previewsOf = "";
     this.layoutTitles = Object.create(null);
+    this.themesCache = null;
+    this.fontsCache = null;
     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
     this.fontInput.on("change", (_e, cx) => { this.filter = this.fontInput.value(); cx.notify(); });
+  },
+
+  clearLookCaches() {
+    this.themesCache = null;
+    this.fontsCache = null;
   },
 
   // Each layout file may name itself and a picture of itself.
@@ -105,12 +112,12 @@ export const lookPage = {
       });
   },
 
-  layoutPicker(t, cx) {
-    const current = shared("layout") ?? "main";
+  layoutPicker(t, cx, layoutNames = layouts(), activeLayout = shared("layout")) {
+    const current = activeLayout ?? "main";
     // Shipped looks in the welcome's order, then the person's own; new files show up by themselves.
     const shipped = Object.keys(LOOKS);
     const rank = (n) => (shipped.includes(n) ? shipped.indexOf(n) : shipped.length);
-    const names = [...layouts()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    const names = [...layoutNames].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
     const details = names.includes(current) ? names : [...names, current];
     if (details.join("\n") !== this.previewsOf) this.loadPreviews(details, cx);
     const others = names.filter((name) => name !== current);
@@ -226,9 +233,9 @@ export const lookPage = {
     );
   },
 
-  themePicker(t, light, available = themes()) {
-    const s = settings();
+  themePicker(t, light, available = this.themesCache ??= themes(), activeLayout = shared("layout"), layoutNames = layouts(), s = settings()) {
     const current = light ? s.theme_light : s.theme_dark;
+    const layoutThemes = new Set(layoutNames);
     return h_flex()
       .max_w_full()
       .flex_wrap()
@@ -236,7 +243,7 @@ export const lookPage = {
       .children(
         // A theme named like a layout (themes/win98.json) is that layout's own.
         available
-          .filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !layouts().includes(x.name)))
+          .filter((x) => Boolean(x.light) === light && (x.name === activeLayout || !layoutThemes.has(x.name)))
           .map(({ name, colors: c }) => {
           const on = name === current;
           const label = name.replace(/[-_]+/g, " ").replace(/(^|\s)\p{L}/gu, (initial) => initial.toUpperCase());
@@ -300,7 +307,7 @@ export const lookPage = {
 
   fontList(t, which, def) {
     const q = this.filter.toLowerCase();
-    const matches = fonts().filter((f) => f.toLowerCase().includes(q)).slice(0, 200);
+    const matches = (this.fontsCache ??= fonts()).filter((f) => f.toLowerCase().includes(q)).slice(0, 200);
     const choose = (name, cx) => {
       this.change((p) => {
         if (name === null) delete p[which];
@@ -357,7 +364,9 @@ export const lookPage = {
   look(t, cx) {
     const s = settings();
     const p = this.person;
-    const availableThemes = themes();
+    const activeLayout = shared("layout");
+    const layoutNames = layouts();
+    const availableThemes = this.themesCache ??= themes();
     const override = "This layout overrides your saved value.";
     // Numbers come back from the host as 32-bit floats: 1.1 reads as 1.100000023841858.
     const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-4 : a === b);
@@ -419,13 +428,13 @@ export const lookPage = {
     return v_flex()
       .w_full()
       .gap(20)
-      .child(this.layoutPicker(t, cx))
+      .child(this.layoutPicker(t, cx, layoutNames, activeLayout))
       .child(this.group(t, "Appearance", [
         this.row(t, "Color mode", "Applies across layouts.", this.appearancePicker(t), "appearance"),
       ]))
       .child(this.group(t, "Theme", [
-        this.row(t, "Dark", null, this.themePicker(t, false, availableThemes)),
-        this.row(t, "Light", null, this.themePicker(t, true, availableThemes)),
+        this.row(t, "Dark", null, this.themePicker(t, false, availableThemes, activeLayout, layoutNames, s)),
+        this.row(t, "Light", null, this.themePicker(t, true, availableThemes, activeLayout, layoutNames, s)),
       ], "For the layout you're in: each layout keeps its own light and dark theme."))
       .child(this.group(t, "Size and fonts", typography));
   },

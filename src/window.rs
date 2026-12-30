@@ -1224,6 +1224,8 @@ impl AppWindow {
                     }
                 }
             }
+            crate::mods::keys_changed();
+            self.refresh_snapshot_mods(cx);
             self.watched.keys = mtime(&crate::keys::path());
         }
         let p_time = mtime(&crate::programs::path());
@@ -4525,6 +4527,7 @@ impl AppWindow {
                 return;
             }
             "app.reset" => self.reset(window, cx),
+            "app.reset_keys" => self.reset_keys(window, cx),
             "app.theme" => {
                 let name = Self::arg(a, "name").unwrap_or_default().to_owned();
                 if !settings::theme_exists(&name) {
@@ -5005,6 +5008,16 @@ impl AppWindow {
             }
             cx.notify();
         }
+    }
+
+    /// Restore the shipped keybindings, keeping the personal files as backups.
+    fn reset_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(error) = crate::keys::reset_defaults() {
+            return self.fail(error);
+        }
+        self.watched.keys = None;
+        self.reload_config(window, cx);
+        cx.notify();
     }
 
     /// The escape hatch: set the files aside and go back to the default screen.

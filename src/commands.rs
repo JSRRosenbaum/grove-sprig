@@ -114,6 +114,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.test_notification", &[], "Send a test system notification now (macOS asks for permission the first time)."),
     cmd("app.update_core", &[], "Update herdr-core to its latest release of this generation; terminals keep running."),
     cmd("app.reset", &[], "The escape hatch: set the shown layout and keys aside, back to the default screen."),
+    cmd("app.reset_keys", &[], "Reset keybindings to the shipped defaults (current keys.json and legacy profile are kept as backups)."),
     cmd("app.theme", &[req("name")], "Use a theme (a preset or themes/<name>.json)."),
     cmd("app.zoom_in", &[], "Make everything bigger."),
     cmd("app.zoom_out", &[], "Make everything smaller."),
