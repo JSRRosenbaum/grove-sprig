@@ -115,10 +115,10 @@ export default class Help extends View {
       .when(!layoutName, e => e.child(div().text_color(t.dim).child("Layout unavailable; layout-specific shortcuts are not shown.")))
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().child(
         h_flex().items_start().flex_wrap().gap(22).children(groups.map(([name, rows]) =>
-          v_flex().w(248).flex_none().gap(1)
+          v_flex().w(300).flex_none().gap(1)
             .child(div().text_size(10.5).font_medium().text_color(t.dim).child(name))
             .children(rows.map(k => h_flex().h(21).items_center().gap(8)
-              .child(div().w(118).flex_none().truncate().text_color(t.accent).child(k.shortcut))
+              .child(div().w(158).flex_none().truncate().text_color(t.accent).child(k.shortcut))
               .child(div().flex_1().truncate().text_color(t.foreground).child(rowLabel(k)))))))));
     return v_flex()
       .id("help")
