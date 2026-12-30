@@ -130,8 +130,8 @@ if [ -n "$windows_core" ]; then cp "$windows_core" "$W/bin/herdr-core.exe"; fi
 git -C "$repo" archive "$commit" sprig docs | tar -x -C "$W/customizations"
 git -C "$repo" archive "$commit" GETTING-STARTED.md | tar -x -C "$W"
 cp "$repo/LICENSE" "$repo/THIRD-PARTY-NOTICES" "$repo/README.md" "$W/"
-perl -0777 -pi -e "s/sprig-\Q$version\E-[0-9a-f]{6,40}/$tag/g; s/\Q$version\E-[0-9a-f]{6,40}/${tag#sprig-}/g; s#(?<!customizations/)\b(sprig|docs)/#customizations/$1/#g" "$W/README.md"
-perl -0777 -pi -e "s#(?<!customizations/)\b(sprig|docs)/#customizations/$1/#g" "$W/GETTING-STARTED.md"
+perl -0777 -pi -e "s/sprig-\Q$version\E-[0-9a-f]{6,40}/$tag/g; s/\Q$version\E-[0-9a-f]{6,40}/${tag#sprig-}/g; s#(?<![\w/-])(sprig|docs)/#customizations/\$1/#g" "$W/README.md"
+perl -0777 -pi -e "s#(?<![\w/-])(sprig|docs)/#customizations/\$1/#g" "$W/GETTING-STARTED.md"
 cat > "$W/README.txt" <<EOF
 Sprig Windows x64 $version ($short) — unofficial unsigned development build.
 See INSTALL.md and customizations\\sprig\\README.md.
