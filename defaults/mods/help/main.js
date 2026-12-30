@@ -6,8 +6,9 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { keys, props, closeOverlay, run, shared, setShared, theme, window } from "herdr";
 
 const GROUPS = [
-  ["herds", "Herds"], ["workspaces", "Workspaces"], ["tabs", "Tabs"], ["panes", "Panes"],
-  ["agents", "Agents"], ["terminal", "Terminal"], ["window", "Window"], ["mods", "Mods"],
+  ["herds", "Herds"], ["workspaces", "Workspaces"], ["navigate", "Navigate mode"],
+  ["tabs", "Tabs"], ["panes", "Panes"], ["agents", "Agents"],
+  ["terminal", "Terminal"], ["window", "Window"], ["mods", "Mods"],
 ];
 const GROUP_TITLE = Object.fromEntries(GROUPS);
 
@@ -24,6 +25,20 @@ export function shortcut(value, ahk = false) {
 
 const titleCase = text => text.replace(/[._]/g, " ").replace(/\b[a-z]/g, letter => letter.toUpperCase());
 
+// Command-palette order: creation/open and navigation first, destructive
+// actions last, so related workflows read naturally.
+const ACTION_ORDER = [
+  [/^(new|add|create)\b/, 10],
+  [/^(open|go|show|pick|choose|select|focus|search|find)\b/, 20],
+  [/\bpicker\b/, 20],
+  [/^(next|previous|prev|cycle)\b/, 30],
+  [/^(move|swap|split|resize|zoom)\b/, 40],
+  [/^(copy|paste|edit|reload|repeat|toggle|reset|notification)\b/, 50],
+  [/^rename\b/, 70],
+  [/^(close|remove|delete|detach|cancel|hide)\b/, 90],
+];
+const actionRank = label => ACTION_ORDER.find(([pattern]) => pattern.test(label.toLowerCase()))?.[1] ?? 60;
+
 export function describe(action) {
   const unwrapped = action.startsWith("rowan-spaces.active:") ? action.slice(20) : action;
   const labels = {
@@ -37,12 +52,12 @@ export function describe(action) {
     "rowan-spaces.worktree-remove": ["workspaces", "Remove worktree"],
     "rowan-agents.agent-prev": ["agents", "Previous agent"],
     "rowan-agents.agent-next": ["agents", "Next agent"],
-    "rowan-navigate.workspace-up": ["mods", "Workspace up"],
-    "rowan-navigate.workspace-down": ["mods", "Workspace down"],
-    "rowan-navigate.pane-left": ["mods", "Pane left"],
-    "rowan-navigate.pane-right": ["mods", "Pane right"],
-    "rowan-navigate.pane-up": ["mods", "Pane up"],
-    "rowan-navigate.pane-down": ["mods", "Pane down"],
+    "rowan-navigate.workspace-up": ["navigate", "Workspace direction up"],
+    "rowan-navigate.workspace-down": ["navigate", "Workspace direction down"],
+    "rowan-navigate.pane-left": ["navigate", "Pane direction left"],
+    "rowan-navigate.pane-right": ["navigate", "Pane direction right"],
+    "rowan-navigate.pane-up": ["navigate", "Pane direction up"],
+    "rowan-navigate.pane-down": ["navigate", "Pane direction down"],
     "notification.open_target": ["window", "Open notification"],
     "app.help": ["window", "Show keybinds"],
     "app.settings": ["window", "Open settings"],
@@ -290,10 +305,12 @@ export default class Help extends View {
     })).filter(k => !f || `${k.keys} ${k.shortcut} ${k.label} ${k.action} ${k.section}`.toLowerCase().includes(f));
     const condensed = condenseDirectional(all);
     const visible = favoritesOnly ? condensed.filter(k => favorites.has(favoriteKey(k))) : condensed;
-    const rowLabel = k => k.label + (k.section.startsWith("mod:") ? ` (in ${k.section.slice(4)} mod)` : k.section === "terminal" ? " (terminal)" : "");
+    const rowLabel = k => k.label + (k.section.startsWith("mod:") && k.section !== "mod:rowan-navigate" ? ` (in ${k.section.slice(4)} mod)` : k.section === "terminal" ? " (terminal)" : "");
     const sortLabel = k => rowLabel(k).toLowerCase();
     const groups = GROUPS.map(([name]) => [name, visible.filter(k => k.group === name)
       .sort((a, b) => {
+        const ar = actionRank(a.label), br = actionRank(b.label);
+        if (ar !== br) return ar - br;
         const al = sortLabel(a), bl = sortLabel(b);
         if (al !== bl) return al < bl ? -1 : 1;
         if (a.shortcut !== b.shortcut) return a.shortcut < b.shortcut ? -1 : 1;

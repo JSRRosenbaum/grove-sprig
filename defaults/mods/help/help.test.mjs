@@ -160,11 +160,26 @@ test('rows sort by label and direction families condense to d-pad notation', asy
   assert.match(rendered, /Ctrl\+Space then H↓ V→/);
   assert.equal((rendered.match(/Swap pane/g) || []).length, 1);
   assert.match(rendered, /Ctrl\+Space then Shift\+J↓ H← L→/);
-  assert.equal((rendered.match(/Pane \(in rowan-navigate mod\)/g) || []).length, 1);
+  assert.equal((rendered.match(/Pane direction/g) || []).length, 1);
   assert.match(rendered, /K↑ J↓ H← L→/);
-  assert.match(rendered, /Workspace \(in rowan-navigate mod\)/);
+  assert.match(rendered, /Workspace direction/);
   assert.match(rendered, /↑↓/);
-  assert.doesNotMatch(rendered, /Split pane down|Focus pane left/);
+  assert.match(rendered, /Navigate mode/);
+  assert.doesNotMatch(rendered, /rowan-navigate mod|Split pane down|Focus pane left/);
+});
+
+test('rows follow semantic command order with destructive actions last', async () => {
+  const list = [
+    binding('layout:rowan-terminal', 'ctrl-space k', 'rowan-spaces.active:tab.close'),
+    binding('layout:rowan-terminal', 'alt-right', 'rowan-spaces.active:tab.next'),
+    binding('layout:rowan-terminal', 'ctrl-space r', 'rowan-spaces.active:tab.rename'),
+    binding('layout:rowan-terminal', 'ctrl-space c', 'rowan-spaces.active:tab.new'),
+  ];
+  const {help} = await setup(list, 'rowan-terminal', {panel: true});
+  const rendered = text(help.render({}));
+  const positions = ['New tab', 'Next tab', 'Rename tab', 'Close tab'].map(label => rendered.indexOf(label));
+  assert.ok(positions.every(position => position >= 0));
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions);
 });
 
 test('column flow splits tall groups and shares columns with narrow groups', async () => {
