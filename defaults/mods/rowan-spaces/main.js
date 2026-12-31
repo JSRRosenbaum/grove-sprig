@@ -22,7 +22,7 @@ const rawAgentTitle = (agent) => {
   let s = String(agent?.title ?? "").trim().replace(/\s+/g, " ");
   return s.replace(/^π\s*[:>]\s*/u, "").replace(/^[^\p{L}\p{N}[(]+/u, "").trim();
 };
-const shortenTitle = (s, max = 28) => {
+const shortenTitle = (s, max = 48) => {
   const chars = [...s];
   if (chars.length <= max) return s;
   const prefix = chars.slice(0, max - 1).join("");
@@ -37,20 +37,13 @@ const compactAgentTitle = (raw) => {
   const [, tag, rest] = match;
   const words = rest.split(/\s+/).filter(Boolean);
   const proper = [];
-  for (let i = 1; i < words.length; i++) {
-    const word = cleanWord(words[i]);
+  for (const word of words.map(cleanWord)) {
     if (isProperWord(word)) proper.push(word);
   }
+  const phrase = words.join(" ").replace(/[.?!]+$/, "");
+  if (phrase) return shortenTitle(phrase);
   const unique = [...new Set(proper)];
-  if (unique.length === 1) return unique[0];
-  // Two adjacent proper names ("Claude Code", "PA Titans") name the task
-  // better than an opaque tag; connector-separated pairs ("Risk of Rain")
-  // keep the tag so they are not reduced to "Risk Rain".
-  for (let i = 1; i + 1 < words.length; i++) {
-    const a = cleanWord(words[i]), b = cleanWord(words[i + 1]);
-    if (isProperWord(a) && isProperWord(b)) return `${a} ${b}`;
-  }
-  return tag;
+  return unique.length === 1 ? unique[0] : tag;
 };
 const autoName = (space, list = []) => {
   const raw = String(space?.name ?? "").trim();
