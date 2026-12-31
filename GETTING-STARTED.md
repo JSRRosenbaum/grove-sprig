@@ -118,10 +118,12 @@ Aurora.
 
 Open **Settings → Rehydrate**:
 
-1. Choose **Install hooks** once per computer. This installs the agent hooks or
-   extensions that exist on that machine for recording only; the shell
-   auto-resume hook is intentionally not installed, so a reboot cannot start a
-   herd all at once. It does not start an agent.
+1. Turn on **Automatic hook setup** once per computer. Sprig installs or repairs
+   Revive's recording hooks or extensions for the agents found on that machine,
+   and keeps them updated at startup and whenever this page opens. It
+   records sessions only; the shell auto-resume hook is intentionally not
+   installed, so a reboot cannot start a herd all at once. It does not start an
+   agent.
 2. Choose **Remember running** to record sessions that were already open
    before the hooks were installed.
 3. After a reboot or core restart, choose **Recover sessions**. It resumes

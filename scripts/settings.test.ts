@@ -742,10 +742,11 @@ test("Add a machine closes Settings before opening the settings hand-off", () =>
   } finally { Object.assign(globalThis, { window: previous }); }
 });
 
-test("Rehydrate settings opens Revive, installs hooks and reports setup state", async () => {
+test("Rehydrate settings opens Revive, toggles automatic hook setup and reports setup state", async () => {
+  for (const key of Object.keys(sprigShared)) delete sprigShared[key];
   const view = new Settings();
   view.initRehydrate();
-  view.rehydrateState = { doctor: { claude: true, omp: true, aurora: true, crush: true, shell: { bash: true } }, loading: false, busy: null };
+  view.rehydrateState = { doctor: { claude: true, omp: true, aurora: true, crush: true, shell: { bash: true } }, loading: false, busy: null, autoTried: false };
   rehydrateCalls.length = 0;
   rehydrateArgs.length = 0;
   rehydrateFailure = undefined;
@@ -753,22 +754,24 @@ test("Rehydrate settings opens Revive, installs hooks and reports setup state", 
   const t = {
     border: "#333", background: "#111", foreground: "#eee", dim: "#aaa", accent: "#abc",
     accent_foreground: "#000", control: "#222", controlHover: "#333", subtleBorder: "#444",
-    card: "#222", muted: "#aaa", working: "#ff0",
+    card: "#222", muted: "#aaa", working: "#ff0", switchOff: "#555", switchOffHover: "#666",
   };
   record = true;
   try {
-    const tree = view.rehydrate(t, { notify() {} });
+    const tasks: Array<(cx: unknown) => Promise<void>> = [];
+    const cx = { notify() {}, spawn(task: (cx: unknown) => Promise<void>) { tasks.push(task); } };
+    const tree = view.rehydrate(t, cx);
     const open = control(tree, "st-rehydrate-open");
     expect(open?.click).toBeFunction();
     open?.click(null, {});
     expect(commands).toContain("mod.open");
-    const install = control(tree, "st-rehydrate-install");
-    expect(install?.click).toBeFunction();
-    const tasks: Array<(cx: unknown) => Promise<void>> = [];
-    const cx = { notify() {}, spawn(task: (cx: unknown) => Promise<void>) { tasks.push(task); } };
-    install?.click(null, cx);
+    const auto = control(tree, "st-rehydrate-auto");
+    expect(auto?.click).toBeFunction();
+    expect(sprigShared["rehydrate.autoInstall"]).toBeUndefined();
+    auto?.click(null, cx);
     await tasks.shift()!({ notify() {}, spawn() {} });
     await Promise.resolve();
+    expect(sprigShared["rehydrate.autoInstall"]).toBe(true);
     expect(rehydrateCalls).toContain("install");
     expect(rehydrateArgs.find((args) => args[1] === "install")).toEqual([
       expect.stringContaining("/mods/revive/revive.mjs"), "install", "--no-shell", "--remove-shell",
@@ -789,5 +792,34 @@ test("Rehydrate settings opens Revive, installs hooks and reports setup state", 
   } finally {
     record = false;
     rehydrateFailure = undefined;
+    for (const key of Object.keys(sprigShared)) delete sprigShared[key];
+  }
+});
+
+test("Rehydrate automatically installs missing hooks when automatic setup is enabled", async () => {
+  for (const key of Object.keys(sprigShared)) delete sprigShared[key];
+  sprigShared["rehydrate.autoInstall"] = true;
+  const previousDoctor = rehydrateDoctor;
+  rehydrateDoctor = { claude: true, omp: false, shell: { bash: false } };
+  rehydrateCalls.length = 0;
+  rehydrateArgs.length = 0;
+  try {
+    const view = new Settings();
+    view.initRehydrate();
+    const tasks: Array<(cx: unknown) => Promise<void>> = [];
+    const cx = { notify() {}, spawn(task: (cx: unknown) => Promise<void>) { tasks.push(task); } };
+    view.loadRehydrate(cx);
+    await tasks.shift()!({ notify() {}, spawn(task: (cx: unknown) => Promise<void>) { tasks.push(task); } });
+    await Promise.resolve();
+    await tasks.shift()!({ notify() {}, spawn(task: (cx: unknown) => Promise<void>) { tasks.push(task); } });
+    await Promise.resolve();
+    expect(rehydrateCalls).toContain("doctor");
+    expect(rehydrateCalls).toContain("install");
+    expect(rehydrateArgs.find((args) => args[1] === "install")).toEqual([
+      expect.stringContaining("/mods/revive/revive.mjs"), "install", "--no-shell", "--remove-shell",
+    ]);
+  } finally {
+    rehydrateDoctor = previousDoctor;
+    for (const key of Object.keys(sprigShared)) delete sprigShared[key];
   }
 });

@@ -1,5 +1,12 @@
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, exec, run } from "herdr";
+import { appHome, exec, run, shared, setShared } from "herdr";
+
+const AUTO_KEY = "rehydrate.autoInstall";
+const autoInstall = () => shared(AUTO_KEY) === true;
+const needsHooks = (doctor) => Boolean(doctor) && (
+  Object.entries(doctor).some(([key, value]) => !["engine", "shell", "executionPolicy"].includes(key) && value === false)
+  || (doctor.shell && typeof doctor.shell === "object" && Object.values(doctor.shell).some((value) => value === true))
+);
 
 const INTEGRATIONS = [
   ["claude", "Claude Code"], ["codex", "Codex"], ["pi", "pi"], ["omp", "OMP"],
@@ -23,7 +30,7 @@ function parseDoctor(result) {
 export const rehydratePage = {
   initRehydrate() {
     if (this.rehydrateState) return;
-    this.rehydrateState = { doctor: null, error: null, message: null, loading: false, busy: null };
+    this.rehydrateState = { doctor: null, error: null, message: null, loading: false, busy: null, autoTried: false };
   },
 
   loadRehydrate(cx) {
@@ -41,6 +48,10 @@ export const rehydratePage = {
       this.rehydrateState.loading = false;
       if (next.doctor) this.rehydrateState.doctor = next.doctor;
       if (next.error) this.rehydrateState.error = next.error;
+      if (next.doctor && autoInstall() && !this.rehydrateState.autoTried && needsHooks(next.doctor)) {
+        this.rehydrateState.autoTried = true;
+        this.runRehydrate("install", cx);
+      }
       cx?.notify?.();
     });
   },
@@ -84,6 +95,21 @@ export const rehydratePage = {
     });
   },
 
+  setAutoInstall(cx) {
+    this.initRehydrate();
+    if (this.rehydrateState.busy) return;
+    const enabled = !autoInstall();
+    setShared(AUTO_KEY, enabled);
+    this.rehydrateState.autoTried = enabled;
+    this.rehydrateState.error = null;
+    this.rehydrateState.message = null;
+    if (enabled) this.runRehydrate("install", cx);
+    else {
+      this.rehydrateState.message = "Automatic hook setup is off. Existing hooks stay installed.";
+      cx?.notify?.();
+    }
+  },
+
   rehydrate(t, cx) {
     this.initRehydrate();
     const state = this.rehydrateState;
@@ -110,11 +136,11 @@ export const rehydratePage = {
       .child(this.group(t, "Session recovery", [
         this.row(t, "Recover sessions", "After a reboot or core restart, resume remembered sessions one at a time. Skips duplicate labels, already-running sessions, failed records, and stale or missing transcripts; it never turns on Continue.", actionButton("st-rehydrate-recover", "Recover sessions", "recover", true)),
         this.row(t, "Revive sessions", "Resume or fork coding-agent sessions remembered on this computer. Sessions come back in their own folder; terminal panes and files stay intact.", this.button(t, "st-rehydrate-open", "Open Revive", () => run("mod.open", { name: "revive" }))),
-        this.row(t, "Recording hooks", "Install Revive's recording hooks for the agents found here. This intentionally does not install the shell auto-resume hook.", actionButton("st-rehydrate-install", "Install hooks", "install")),
+        this.row(t, "Automatic hook setup", "Keep Revive's recording hooks installed for detected agents. Sprig updates them at startup or when this page opens; the shell auto-resume hook stays off.", this.toggle(t, "st-rehydrate-auto", autoInstall(), (_e, cx) => this.setAutoInstall(cx))),
         this.row(t, "Remember running sessions", "Record sessions that started before the hooks were installed (Claude Code, Codex, Grok, OMP and Aurora).", actionButton("st-rehydrate-adopt", "Remember running", "adopt")),
       ], "Safe recovery resumes one session at a time and leaves approval and sandbox bypass flags off. Automatic shell resume is disabled for new installations."))
       .child(this.group(t, "Setup", [
-        this.row(t, "Status", status, this.button(t, "st-rehydrate-refresh", "Check again", () => this.loadRehydrate(cx))),
+        this.row(t, "Status", status, this.button(t, "st-rehydrate-refresh", "Check again", () => { this.rehydrateState.autoTried = false; this.loadRehydrate(cx); })),
         ...integrations.map((item) => this.row(t, item.name,
           item.state === "ready" ? "Hooks or extension installed." : item.state === "missing" ? "Installed, but Revive's hooks are missing." : "Not detected on this computer.",
           this.pill(t, item.state, item.state === "ready" ? "accent" : item.state === "missing" ? "warn" : "muted"))),

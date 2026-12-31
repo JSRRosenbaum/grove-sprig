@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, readDocument, writeDocument, theme, shared, setShared, watchFolder, window, focused, nextCommand, settings, keys } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, readDocument, writeDocument, theme, shared, setShared, watchFolder, window, focused, nextCommand, settings, keys, appHome } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -13,13 +13,24 @@ function place(s, ps) {
 }
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
-const PLACEHOLDER_TITLES = new Set(["", "tmp", "temp", "home", "~", "/", "workspace", "untitled", "new space"]);
+const PLACEHOLDER_TITLES = new Set(["", "tmp", "temp", "home", "~", "/", "workspace", "untitled", "new space", "scratch", "scratchpad"]);
+const TERMINAL_LIKE_NAME = /^(?:[A-Za-z0-9_-]+\/)?t(?=[0-9a-z]*[0-9])[0-9a-z]+$/;
+const SPACE_ID_NAME = /^sp[0-9a-f]{16,}$/i;
+const autoName = (space, list = []) => {
+  const raw = String(space?.name ?? "").trim();
+  const lower = raw.toLowerCase();
+  if (!space?.named) return PLACEHOLDER_TITLES.has(lower) || TERMINAL_LIKE_NAME.test(raw) || SPACE_ID_NAME.test(raw);
+  const folder = base(String(space.folder ?? "").replace(/[\\/]+$/, "")).toLowerCase();
+  if (PLACEHOLDER_TITLES.has(lower) && (lower === folder || ["~", "/"].includes(lower))) return true;
+  if (TERMINAL_LIKE_NAME.test(raw) || SPACE_ID_NAME.test(raw)) return true;
+  return list.some((a) => a.space === space.id && (a.address === raw || a.address?.endsWith(`/${raw}`)));
+};
 
 /** Turn an agent's terminal title into a space title, dropping its icon and generic prefixes. */
 export function cleanAgentSpaceTitle(agent) {
-  let s = String(agent?.title ?? "").trim();
+  let s = String(agent?.title ?? "").trim().replace(/\s+/g, " ");
   s = s.replace(/^π\s*[:>]\s*/u, "").replace(/^[^\p{L}\p{N}[(]+/u, "").trim();
-  if (!s || PLACEHOLDER_TITLES.has(s.toLowerCase())) return "";
+  if (!s || PLACEHOLDER_TITLES.has(s.toLowerCase()) || TERMINAL_LIKE_NAME.test(s) || SPACE_ID_NAME.test(s)) return "";
   if (/^([~/]|[A-Za-z]:\\)/.test(s) || /^\d+$/.test(s)) return "";
   const program = agent?.program?.name ?? "";
   return program && s.toLowerCase() === program.toLowerCase() ? "" : s;
@@ -27,11 +38,12 @@ export function cleanAgentSpaceTitle(agent) {
 
 /** An automatic title for an unnamed space whose folder name is only a placeholder such as `tmp`. */
 export function autoSpaceTitle(space, list = []) {
-  if (!space || space.named || !PLACEHOLDER_TITLES.has(String(space.name ?? "").trim().toLowerCase())) return "";
+  if (!space || !autoName(space, list)) return "";
   const mine = list.filter((a) => a.space === space.id);
+  const current = String(space.name ?? "").trim().toLowerCase();
   for (const a of [...mine.filter((a) => a.focused), ...mine.filter((a) => !a.focused)]) {
     const title = cleanAgentSpaceTitle(a);
-    if (title) return title;
+    if (title && title.toLowerCase() !== current) return title;
   }
   return "";
 }
@@ -74,6 +86,7 @@ export default class Spaces extends View {
     this.state.profiles ??= {};
     this.pruneEmptyHerds(null, this.state.active);
     this.menuMachine = null; this.selecting = null; this.scopeJson = "";
+    this.autoInstallHooks(cx);
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     cx.timer.every(250, cx => this.checkNew(cx));
@@ -507,13 +520,25 @@ export default class Spaces extends View {
     const first = this.ordered().map(r => r.w).find(s => available.some(a => a.id === s.id)) ?? available[0];
     if (first) this.select(first, null);
   }
+  autoInstallHooks(cx) {
+    if (shared("rehydrate.autoInstall") !== true) return;
+    const last = Number(shared("rehydrate.autoInstall.at") ?? 0);
+    const now = Date.now();
+    if (Number.isFinite(last) && now - last < 60000) return;
+    setShared("rehydrate.autoInstall.at", now);
+    cx?.spawn?.(async () => {
+      try {
+        await exec("node", [`${appHome()}/mods/revive/revive.mjs`, "install", "--no-shell", "--remove-shell"]);
+      } catch { /* the Rehydrate settings page reports setup errors */ }
+    });
+  }
   autoTitle(sp, list, cx) {
     const pending = this.autoTitlePending ??= new Map();
     const ids = new Set(sp.map(s => s.id));
     for (const id of [...pending.keys()]) if (!ids.has(id)) pending.delete(id);
     const now = Date.now();
     for (const s of sp) {
-      if (s.named) { pending.delete(s.id); continue; }
+      if (!autoName(s, list)) { pending.delete(s.id); continue; }
       const name = autoSpaceTitle(s, list);
       if (!name) continue;
       const last = pending.get(s.id);
@@ -526,7 +551,7 @@ export default class Spaces extends View {
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
-    const needTitle = sp.some(s => !s.named && PLACEHOLDER_TITLES.has(String(s.name ?? "").trim().toLowerCase()));
+    const needTitle = sp.some(s => autoName(s));
     let agentList = [];
     if (needTitle) {
       try { agentList = agents(); } catch { /* agent inventory is optional */ }

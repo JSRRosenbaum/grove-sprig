@@ -69,7 +69,7 @@ async function setup(documents = new Map()) {
       theme: () => ({dim: 'dim', foreground: 'fg', selected: 'selected', hover: 'hover', chrome: 'chrome', unknown: 'unknown',
         border: 'border', offline: 'offline', idle: 'green', working: 'amber', blocked: 'red', ansi15: 'white'}),
       window: () => ({active: world.active ?? false, layout_name: world.layout}), keys: () => world.keys, openOverlay: spec => calls.push({name: 'openOverlay', spec}), exec: (...args) => world.exec(...args), hc: args => world.hc(args), watchFolder: () => new Promise(() => {}), nextCommand() {},
-      readDocument: (...args) => world.readDocument(...args), writeDocument: (...args) => world.writeDocument(...args),
+      appHome: () => '/home', readDocument: (...args) => world.readDocument(...args), writeDocument: (...args) => world.writeDocument(...args),
     },
   };
   const source = await readFile(new URL('./main.js', import.meta.url), 'utf8');
@@ -1084,4 +1084,34 @@ test('unnamed tmp spaces take a clean agent title once, and user names stay unto
   tmp.named = true; tmp.name = 'ROR2: Fix Risk of Rain 2 controller detection';
   mod.autoTitle(world.spaces, world.agents, {notify() {}});
   assert.equal(calls.filter((call) => call.name === 'space.rename').length, 1);
+});
+
+test('auto-title repairs stored terminal-id names from the agent title', async () => {
+  const {mod, world, calls} = await setup();
+  const tmp = {id: 'sp-t4s', machine: null, name: 't4s', named: true, folder: '/tmp', tabs: [{id: 'tab-1'}], status: null, active: false};
+  world.spaces = [tmp];
+  world.agents = [{address: 't4s', space: 'sp-t4s', focused: true, title: 'π: 󰒋 SILO: Assess SILO status and contribution', program: {name: 'omp'}}];
+  mod.autoTitle(world.spaces, world.agents, {notify() {}});
+  assert.deepEqual(calls.filter((call) => call.name === 'space.rename').map((call) => [call.args.id, call.args.name]), [
+    ['sp-t4s', 'SILO: Assess SILO status and contribution'],
+  ]);
+});
+
+test('automatic hook setup installs once from a recent startup marker', async () => {
+  const {mod, world, values} = await setup();
+  const ran = [];
+  world.exec = async (...args) => { ran.push(args); return {code: 0, stdout: '', stderr: ''}; };
+  values.set('rehydrate.autoInstall', true);
+  const done = [];
+  mod.autoInstallHooks({spawn(fn) { done.push(fn()); }});
+  await Promise.all(done);
+  assert.equal(ran.length, 1);
+  assert.equal(ran[0][0], 'node');
+  assert.equal(ran[0][1][0], '/home/mods/revive/revive.mjs');
+  assert.deepEqual([...ran[0][1].slice(1)], ['install', '--no-shell', '--remove-shell']);
+  assert.equal(typeof values.get('rehydrate.autoInstall.at'), 'number');
+  const again = [];
+  mod.autoInstallHooks({spawn(fn) { again.push(fn()); }});
+  await Promise.all(again);
+  assert.equal(ran.length, 1, 'recent startup marker prevents duplicate installs');
 });
