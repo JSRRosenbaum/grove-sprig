@@ -1440,6 +1440,11 @@ impl TerminalView {
                  }
                  Some(resolved)
              }) {
+                 if remote_path.is_none() && remote && let LinkTarget::External(click) = &target
+                     && let Some(links::Target::Url(url)) = &click.native
+                 {
+                     remote_path = links::remote_file_path(url, self.cwd.as_deref());
+                 }
                  if let Some(path) = remote_path {
                      let host = self.address.split('/').next().unwrap_or_default().to_owned();
                      if !host.is_empty() { Self::open_remote_file(host, path); return true; }
@@ -1460,6 +1465,14 @@ impl TerminalView {
         self.link_click_resolver = None;
         if query.paths.is_empty() {
             if let Some((target, _)) = terminal {
+                if let LinkTarget::External(click) = &target
+                    && let Some(links::Target::Url(url)) = &click.native
+                    && let Some(path) = links::remote_file_path(url, self.cwd.as_deref())
+                    && !path.exists()
+                {
+                    Self::open_remote_file_anywhere(path);
+                    return true;
+                }
                 Self::open_link(target, cx);
                 return true;
             }
@@ -1503,19 +1516,31 @@ impl TerminalView {
      }
 
     fn open_remote_file(host: String, path: std::path::PathBuf) {
+        Self::open_remote_file_on(Some(host), path);
+    }
+
+    fn open_remote_file_anywhere(path: std::path::PathBuf) {
+        Self::open_remote_file_on(None, path);
+    }
+
+    fn open_remote_file_on(host: Option<String>, path: std::path::PathBuf) {
         let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("remote-file");
         let temp = std::env::temp_dir().join(format!("sprig-{}-{name}", std::process::id()));
         std::thread::spawn(move || {
-            let Some(path) = path.to_str() else { return };
-            let output = std::process::Command::new("hc")
-                .args(["exec", "--on", &host, "cat", path])
-                .output();
-            if let Ok(output) = output
-                && output.status.success()
-                && !output.stdout.is_empty()
-                && std::fs::write(&temp, &output.stdout).is_ok()
-            {
-                links::open(&links::Target::File(temp));
+            let Some(spelling) = path.to_str() else { return };
+            let hosts = host.into_iter().chain(["ash", "auri", "nix"].into_iter().map(str::to_owned)).collect::<Vec<_>>();
+            for host in hosts {
+                let output = std::process::Command::new("hc")
+                    .args(["exec", "--on", &host, "cat", spelling])
+                    .output();
+                if let Ok(output) = output
+                    && output.status.success()
+                    && !output.stdout.is_empty()
+                    && std::fs::write(&temp, &output.stdout).is_ok()
+                {
+                    links::open(&links::Target::File(temp));
+                    return;
+                }
             }
         });
     }

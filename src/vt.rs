@@ -3408,8 +3408,8 @@ mod tests {
     }
 
     #[test]
-    fn scroll_to_top_reaches_the_oldest_line_and_bottom_returns() {
-        let mut vt = Vt::new(20, 5);
+     fn scroll_to_top_reaches_the_oldest_line_and_bottom_returns() {
+         let mut vt = Vt::new(20, 5);
         for line in 1..=50 {
             vt.write(format!("{line:04}\r\n").as_bytes());
         }
@@ -3421,6 +3421,14 @@ mod tests {
         assert!(top[0].starts_with("0001"), "{top:?}");
         vt.scroll_to_bottom();
         let bottom = visible(&mut vt);
-        assert!(bottom.iter().any(|row| row.starts_with("0050")), "{bottom:?}");
+         assert!(bottom.iter().any(|row| row.starts_with("0050")), "{bottom:?}");
+     }
+
+    #[test]
+    fn osc_background_query_uses_the_terminal_theme() {
+        let mut vt = Vt::new(20, 5);
+        vt.write(b"\x1b]11;?\x1b\\");
+        let reply = String::from_utf8_lossy(&vt.take_replies()).into_owned();
+        assert!(reply.contains("#1a1b26") || reply.contains("rgb:1a/1b/26"), "{reply:?}");
     }
-}
+ }
