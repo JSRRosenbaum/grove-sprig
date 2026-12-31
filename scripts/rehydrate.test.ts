@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
-import { agentKey, command, carriedFlags, readRecord } from "../defaults/mods/revive/lib/core.js";
-import { withCrushHooks, hasCrushHooks } from "../defaults/mods/revive/revive.mjs";
+import { agentKey, command, carriedFlags, readRecord, recoveryCandidates } from "../defaults/mods/revive/lib/core.js";
+import { withCrushHooks, hasCrushHooks, withShellBlock } from "../defaults/mods/revive/revive.mjs";
 
 test("Aurora stays distinct from plain OMP and resumes through its launcher", () => {
   const aurora = "/home/josephr/ai/services/auri-omp/candidates/bundle/omp/packages/coding-agent/dist/omp";
@@ -43,4 +43,28 @@ test("Crush hooks merge without disturbing other hooks", () => {
   expect(after.hooks.SessionStart[0].command).toContain("revive.mjs hook --agent crush");
   expect(withCrushHooks(after)).toEqual(after);
   expect(hasCrushHooks(withCrushHooks(after, { remove: true }))).toBe(false);
+});
+
+test("safe recovery picks the newest duplicate record and skips running or manual rows", () => {
+  const rec = (session: string, at: number, started: number) => ({
+    agent: "omp", session, at, started, resumed: 0,
+  });
+  const rows = [
+    { address: "t1", key: "k1", group: "recoverable", action: "resume", state: "lost", rec: rec("aaa", 100, 100) },
+    { address: "t2", key: "k2", group: "recoverable", action: "resume", state: "lost", rec: rec("aaa", 200, 250) },
+    { address: "t3", key: "k3", group: "recoverable", action: "resume", state: "interrupted", rec: rec("bbb", 300, 300) },
+    { address: "t4", key: "k4", group: "running", action: "resume", state: "running", rec: rec("bbb", 400, 400) },
+    { address: "t5", key: "k5", group: "failed", action: "resume", state: "failed", rec: rec("ccc", 500, 500) },
+    { address: "t6", key: "k6", group: "missing", action: "forget", state: "lost", rec: rec("ddd", 600, 600) },
+    { address: "t7", key: "k7", group: "recoverable", action: "resume", state: "lost", rec: rec("eee", 700, 700) },
+  ];
+  expect(recoveryCandidates(rows).map((row) => row.address)).toEqual(["t2", "t7"]);
+});
+
+test("install shell removal strips only Revive's block", () => {
+  const before = "# keep\n# >>> herdr-revive >>>\nold hook\n# <<< herdr-revive <<<\n# after\n";
+  const after = withShellBlock(before, { remove: true });
+  expect(after).toContain("# keep");
+  expect(after).toContain("# after");
+  expect(after).not.toContain("herdr-revive");
 });

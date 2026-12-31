@@ -1436,6 +1436,33 @@ export function shouldResume(rec, { pid, since = null, shellPid, env = {} }) {
 }
 
 /**
+ * The safe batch-recovery list: one candidate per remembered session, choosing
+ * the newest terminal record and skipping any session already running or any
+ * record that needs manual handling. This mirrors the outage procedure used on
+ * Nix: no blind `ompr` guess and no duplicate resume/fork.
+ */
+export function recoveryCandidates(rows = []) {
+  const stamp = (rec) => Math.max(Number(rec?.resumed) || 0, Number(rec?.started) || 0, Number(rec?.at) || 0);
+  const groups = new Map();
+  for (const row of rows) {
+    const rec = row?.rec;
+    if (!rec || !row.key) continue;
+    const id = sessionIdentity(rec.agent, rec.session);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(row);
+  }
+  const out = [];
+  for (const group of groups.values()) {
+    if (group.some(row => row.state === "running" || row.group === "running")) continue;
+    const eligible = group.filter(row => row.group === "recoverable" && row.action === "resume");
+    if (!eligible.length) continue;
+    eligible.sort((a, b) => stamp(b.rec) - stamp(a.rec) || String(a.address).localeCompare(String(b.address)));
+    out.push(eligible[0]);
+  }
+  return out;
+}
+
+/**
  * `cd -- <folder> && <agent> … --resume <id>`, one line, or "". In PowerShell
  * (`dialect: "pwsh"`): `Set-Location -LiteralPath <folder>; & <agent> …`. A
  * PowerShell line carries no REVIVE_RESUME: it has no `VAR=x cmd` form, so

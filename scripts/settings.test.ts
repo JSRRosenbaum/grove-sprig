@@ -99,6 +99,7 @@ let unavailable: Record<string, unknown> = {};
 let herdHc: ((args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>) | undefined;
 let rehydrateDoctor: Record<string, unknown> = { claude: true, omp: true, shell: { bash: true } };
 const rehydrateCalls: string[] = [];
+const rehydrateArgs: string[][] = [];
 let rehydrateFailure: string | undefined;
 mock.module("gpui-kit", () => ({ View: class {}, div: makeElement, svg: makeElement, image: makeElement, PathBuilder: {} }));
 mock.module("gpui-base", () => ({
@@ -119,8 +120,12 @@ mock.module("herdr", () => ({
   exec: async (_command: string, args?: string[]) => {
     if (args?.[0]?.endsWith("/mods/revive/revive.mjs")) {
       rehydrateCalls.push(args[1] ?? "");
+      rehydrateArgs.push(args);
       if (rehydrateFailure) return { code: 1, stdout: "", stderr: rehydrateFailure };
-      return { code: 0, stdout: args[1] === "doctor" ? JSON.stringify(rehydrateDoctor) : `${args[1]} ok\n`, stderr: "" };
+      const stdout = args[1] === "doctor" ? JSON.stringify(rehydrateDoctor)
+        : args[1] === "recover" ? JSON.stringify({ recovered: [{ address: "t1", agent: "omp", session: "s1" }], failed: [] })
+          : `${args[1]} ok\n`;
+      return { code: 0, stdout, stderr: "" };
     }
     if (wslList instanceof Error) throw wslList;
     return wslList;
@@ -742,6 +747,7 @@ test("Rehydrate settings opens Revive, installs hooks and reports setup state", 
   view.initRehydrate();
   view.rehydrateState = { doctor: { claude: true, omp: true, aurora: true, crush: true, shell: { bash: true } }, loading: false, busy: null };
   rehydrateCalls.length = 0;
+  rehydrateArgs.length = 0;
   rehydrateFailure = undefined;
   commands.length = 0;
   const t = {
@@ -764,7 +770,17 @@ test("Rehydrate settings opens Revive, installs hooks and reports setup state", 
     await tasks.shift()!({ notify() {}, spawn() {} });
     await Promise.resolve();
     expect(rehydrateCalls).toContain("install");
+    expect(rehydrateArgs.find((args) => args[1] === "install")).toEqual([
+      expect.stringContaining("/mods/revive/revive.mjs"), "install", "--no-shell", "--remove-shell",
+    ]);
     expect(JSON.stringify(view.rehydrateState)).toContain("install ok");
+    const recover = control(tree, "st-rehydrate-recover");
+    expect(recover?.click).toBeFunction();
+    recover?.click(null, cx);
+    await tasks.shift()!({ notify() {}, spawn() {} });
+    await Promise.resolve();
+    expect(rehydrateCalls).toContain("recover");
+    expect(view.rehydrateState.message).toContain("Resumed 1 session");
     view.rehydrateState.loading = false;
     const refreshed = view.rehydrate(t, cx);
     expect(JSON.stringify(refreshed)).toContain("Claude Code");

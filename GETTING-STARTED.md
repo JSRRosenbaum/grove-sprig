@@ -111,29 +111,35 @@ use **Settings → Look** or the app reset command.
 ### Bring coding agents back with Rehydrate
 
 The built-in **Rehydrate** feature records coding-agent sessions on each
-terminal and offers to resume them in the same pane after a reboot, a core
-restart, or a crash. It supports OMP, Claude Code, Codex, pi, Antigravity CLI,
-Crush, OpenCode, Droid, Cursor, Copilot CLI, Grok and Muse, plus custom OMP
-launchers such as Aurora.
+terminal and offers safe recovery after a reboot, a core restart, or a crash.
+It supports OMP, Claude Code, Codex, pi, Antigravity CLI, Crush, OpenCode,
+Droid, Cursor, Copilot CLI, Grok and Muse, plus custom OMP launchers such as
+Aurora.
 
 Open **Settings → Rehydrate**:
 
 1. Choose **Install hooks** once per computer. This installs the agent hooks or
-   extensions that exist on that machine and the shell prompt hook used to
-   resume them. It does not start an agent.
+   extensions that exist on that machine for recording only; the shell
+   auto-resume hook is intentionally not installed, so a reboot cannot start a
+   herd all at once. It does not start an agent.
 2. Choose **Remember running** to record sessions that were already open
    before the hooks were installed.
-3. Open **Revive** to inspect remembered sessions, resume one by hand, fork a
+3. After a reboot or core restart, choose **Recover sessions**. It resumes
+   remembered sessions one at a time, picks the newest record when a session
+   has duplicate labels, skips sessions already running, failed records, and
+   stale or missing transcripts, and never enables Continue (no automatic
+   re-running of unfinished tools).
+4. Open **Revive** to inspect remembered sessions, resume one by hand, fork a
    conversation, or configure reboot messages. `mod.open:revive` opens the
    same dialog from a key binding.
 
-Automatic resumes leave permission and sandbox bypass flags out. A session
-whose folder is missing or unsafe is kept on record and explained rather than
+Recovery leaves permission and sandbox bypass flags out. A session whose
+folder is missing or unsafe is kept on record and explained rather than
 guessed. The engine is `defaults/mods/revive/revive.mjs`; inherited from the
-MIT-licensed `dmazlum/herdr-revive` project, with Sprig additions for Crush
-and Aurora. Its source is embedded in the app binary, so updating Sprig also
-updates the engine. Hooks saved in agents keep pointing at the installed mod
-folder.
+MIT-licensed `dmazlum/herdr-revive` project, with Sprig additions for Crush,
+Aurora and safe serialized recovery. Its source is embedded in the app binary,
+so updating Sprig also updates the engine. Hooks saved in agents keep pointing
+at the installed mod folder.
 
 ## 7. Make it yours
 

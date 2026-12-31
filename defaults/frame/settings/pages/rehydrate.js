@@ -54,10 +54,26 @@ export const rehydratePage = {
     cx?.notify?.();
     cx?.spawn?.(async (cx) => {
       try {
-        const r = await exec("node", [engine(), action]);
-        const text = `${r?.stdout ?? ""}${r?.stderr ?? ""}`.trim();
+        const args = action === "install"
+          ? [engine(), "install", "--no-shell", "--remove-shell"]
+          : [engine(), action];
+        const r = await exec("node", args);
+        const raw = (r?.stdout ?? "").trim();
+        const text = `${raw}${r?.stderr ? `\n${r.stderr.trim()}` : ""}`.trim();
         if (r?.code !== 0) this.rehydrateState.error = text || `revive.mjs ${action} exited ${r?.code}`;
-        else this.rehydrateState.message = text || (action === "install" ? "Hooks installed." : "Running sessions remembered.");
+        else if (action === "recover") {
+          try {
+            const out = JSON.parse(raw);
+            const ok = Array.isArray(out.recovered) ? out.recovered.length : 0;
+            const bad = Array.isArray(out.failed) ? out.failed.length : 0;
+            this.rehydrateState.message = ok || bad
+              ? `Resumed ${ok} session${ok === 1 ? "" : "s"}${bad ? `; ${bad} failed` : ""}.`
+              : "No remembered sessions need recovery.";
+            if (bad) this.rehydrateState.error = out.failed.map((f) => `${f.address}: ${f.error}`).join("; ");
+          } catch {
+            this.rehydrateState.message = text || "Recovery finished.";
+          }
+        } else this.rehydrateState.message = text || (action === "install" ? "Recording hooks installed; shell auto-resume is off." : "Running sessions remembered.");
       } catch (error) {
         this.rehydrateState.error = String((error?.message ?? error) || `Could not run revive.mjs ${action}`);
       }
@@ -92,10 +108,11 @@ export const rehydratePage = {
         (_e, cx) => this.runRehydrate(action, cx), primary ? "primary" : "secondary");
     return v_flex().w_full().gap(20)
       .child(this.group(t, "Session recovery", [
-        this.row(t, "Revive sessions", "Resume or fork coding-agent sessions remembered on this computer. Sessions come back in their own folder; terminal panes and files stay intact.", this.button(t, "st-rehydrate-open", "Open Revive", () => run("mod.open", { name: "revive" }), "primary")),
-        this.row(t, "Hooks and shell integration", "Install Revive's hooks for the agents found here and its prompt hook for your shells. Runs locally; it never starts an agent.", actionButton("st-rehydrate-install", "Install hooks", "install")),
+        this.row(t, "Recover sessions", "After a reboot or core restart, resume remembered sessions one at a time. Skips duplicate labels, already-running sessions, failed records, and stale or missing transcripts; it never turns on Continue.", actionButton("st-rehydrate-recover", "Recover sessions", "recover", true)),
+        this.row(t, "Revive sessions", "Resume or fork coding-agent sessions remembered on this computer. Sessions come back in their own folder; terminal panes and files stay intact.", this.button(t, "st-rehydrate-open", "Open Revive", () => run("mod.open", { name: "revive" }))),
+        this.row(t, "Recording hooks", "Install Revive's recording hooks for the agents found here. This intentionally does not install the shell auto-resume hook.", actionButton("st-rehydrate-install", "Install hooks", "install")),
         this.row(t, "Remember running sessions", "Record sessions that started before the hooks were installed (Claude Code, Codex, Grok, OMP and Aurora).", actionButton("st-rehydrate-adopt", "Remember running", "adopt")),
-      ], "Revive starts agents only from their saved sessions. Automatic resume leaves approval and sandbox bypass flags off."))
+      ], "Safe recovery resumes one session at a time and leaves approval and sandbox bypass flags off. Automatic shell resume is disabled for new installations."))
       .child(this.group(t, "Setup", [
         this.row(t, "Status", status, this.button(t, "st-rehydrate-refresh", "Check again", () => this.loadRehydrate(cx))),
         ...integrations.map((item) => this.row(t, item.name,

@@ -15,6 +15,7 @@
 //   revive.mjs failed             the resume printed by `check` gave up at once
 //   revive.mjs list [--focus T] [--include-live]   remembered sessions and optionally untracked agents
 //   revive.mjs recovery [resume|forget T KEY]  inspect or act on a dashboard row
+//   revive.mjs recover [--dry-run]             safely resume recoverable sessions one at a time
 //   revive.mjs snapshot-{save,list,show,delete,prepare}
 //                                 save or reopen a named set of local sessions
 //   revive.mjs resume T           resume T's session in T's shell
@@ -52,7 +53,7 @@ import { promisify } from "node:util";
 import {
   AGENTS, agentKey, carriedFlags, safeFlags, attendedFlags, restores, hookOwner, hookPayload, endAction, isOneShot, readRecord, labelArgs, clearArgs, resumedArgs, forgetArgs, recordArgs,
   stateOf, shouldResume, ownShell, promptShell, coreResumeShell, idleWrappedShell, resumeScript, resumeLine, shQuote, shJoin, validId, needsOf, shortId, needsHint, unresumable,
-  canonicalSession, sessionIdentity, isPowerShell, resumeScriptPwsh, notResumingLine, unansweredLine, parseWinProcesses, psQuote, canRestore, codexResumeSession, command, greetsInline, typingAgentKey, canFork,
+  canonicalSession, sessionIdentity, isPowerShell, resumeScriptPwsh, notResumingLine, unansweredLine, parseWinProcesses, psQuote, canRestore, codexResumeSession, command, greetsInline, typingAgentKey, canFork, recoveryCandidates,
 } from "./lib/core.js";
 import { agentDirs, claudeProject, claudeStartFolder, codexConversation, codexSessionFiles, findSession, savedCodexFork, sessionDir, snapshotSessionOnDisk, stoppedCodexAvailable } from "./lib/sessions.js";
 import { canStartWorktree, inspectWorktree, reconcileWorktree, submitWorktreeOperation } from "./lib/worktree.js";
@@ -1471,10 +1472,7 @@ function recoveryInfo(t, entry, procs, files, running) {
   };
 }
 
-async function recovery([action, address, key]) {
-  if (action !== undefined && (!["resume", "forget"].includes(action) || !terminalAddress(address) || !key)) {
-    throw new Error("Invalid recovery action.");
-  }
+async function recoveryRows(address = null) {
   const terminals = await listTerminals({ localOnly: true });
   const procs = await inventoryProcesses(terminals, true);
   primeOwners(terminals);
@@ -1490,7 +1488,7 @@ async function recovery([action, address, key]) {
     if (live && !active) active = live === rec?.agent ? rec.session : runningSession(t, live, procs, fgSince)?.session;
     const identity = active && sessionIdentity(live, active);
     if (identity) running.add(identity);
-    if (!terminalAddress(t.address) || (action && t.address !== address)) continue;
+    if (!terminalAddress(t.address) || (address && t.address !== address)) continue;
     const terminal = { address: t.address, where: t.labels?.where ?? null, title: t.title ?? "", pid: t.pid ?? null, live };
     const current = rec && identity === sessionIdentity(rec.agent, rec.session);
     const nativeSession = !current && t[NATIVE] && active === t[NATIVE].session ? active : null;
@@ -1510,12 +1508,94 @@ async function recovery([action, address, key]) {
     const info = recoveryInfo(t, entry, procs, files, running);
     rows.push({ ...entry, ...info, key: recoveryKey(t, entry.rec) });
   }
+  return rows;
+}
+
+async function recovery([action, address, key]) {
+  if (action !== undefined && (!["resume", "forget"].includes(action) || !terminalAddress(address) || !key)) {
+    throw new Error("Invalid recovery action.");
+  }
+  const rows = await recoveryRows(action ? address : null);
   if (!action) return json({ entries: rows });
   const row = rows.find(r => r.key === key && r.action === action);
   if (!row) throw new Error("Session or recovery status changed. Refresh and try again.");
   if (action === "resume") return resume([address], key);
   // Forget only this session. Preserve the terminal, choices, and any new occupant.
   await label(address, forgetArgs(row.rec.session));
+}
+
+/**
+ * Paths of local session files held open by another process. A remembered
+ * record can be resumed by `recover` only when no live process already owns
+ * its transcript; this prevents a second writer/fork for OMP and pi sessions.
+ * Returns an empty set where `/proc` is unavailable.
+ */
+function openSessionFiles() {
+  const open = new Set();
+  if (IS_WIN || !existsSync("/proc")) return open;
+  try {
+    for (const pid of readdirSync("/proc")) {
+      if (!/^\d+$/.test(pid)) continue;
+      let fds;
+      try { fds = readdirSync(`/proc/${pid}/fd`); } catch { continue; }
+      for (const fd of fds) {
+        try {
+          const link = readlinkSync(`/proc/${pid}/fd/${fd}`);
+          if (!link || !link.includes("/sessions/") || !link.endsWith(".jsonl")) continue;
+          try { open.add(realpathSync(link)); } catch { open.add(link); }
+        } catch { /* fd closed while scanning */ }
+      }
+    }
+  } catch { /* not Linux or proc unreadable */ }
+  return open;
+}
+
+/**
+ * Resume remembered sessions one at a time, with one candidate per session
+ * and the newest record winning. This is the safe, opt-in recovery path used
+ * by Sprig after a reboot or core restart: no shell auto-resume stampede, no
+ * duplicate forks, and no automatic `--restore`/Continue.
+ */
+async function recover(args) {
+  const dry = args.includes("--dry-run");
+  const rows = await recoveryRows();
+  const candidates = recoveryCandidates(rows);
+  if (dry) {
+    return json({
+      dry: true,
+      candidates: candidates.map(row => ({
+        address: row.address, agent: row.rec.agent, session: row.rec.session, reason: row.reason,
+      })),
+      skipped: rows.length - candidates.length,
+    });
+  }
+  const open = openSessionFiles();
+  const recovered = [];
+  const failed = [];
+  for (const row of candidates) {
+    const rec = row.rec;
+    let transcript = null;
+    try { transcript = rec.transcript ? realpathSync(rec.transcript) : null; } catch { transcript = rec.transcript; }
+    if (transcript && open.has(transcript)) {
+      failed.push({
+        address: row.address, agent: rec.agent, session: rec.session,
+        error: "The session file is open in another process.",
+      });
+      continue;
+    }
+    try {
+      await resume([row.address], row.key);
+      recovered.push({ address: row.address, agent: rec.agent, session: rec.session });
+    } catch (err) {
+      failed.push({
+        address: row.address, agent: rec.agent, session: rec.session,
+        error: String(err?.message ?? err),
+      });
+    }
+    // One resume at a time: give the agent and core a moment before the next.
+    await pause(750);
+  }
+  json({ recovered, failed, skipped: rows.length - candidates.length });
 }
 
 async function resume(args, expected = null) {
@@ -2643,22 +2723,23 @@ async function install(args, remove = false) {
       }
     }
   }
-  if (!args.includes("--no-shell")) {
+  const removeShell = args.includes("--remove-shell") && !remove;
+  if (remove || removeShell || !args.includes("--no-shell")) {
     const kindOf = (rc) => Object.keys(RC).find((k) => RC[k]() === rc) ?? null;
-    for (const rc of remove ? ALL_RC() : shells(args).map((s) => RC[s]()).filter(Boolean)) {
-      if (remove && !existsSync(rc)) continue;
+    for (const rc of remove || removeShell ? ALL_RC() : shells(args).map((s) => RC[s]()).filter(Boolean)) {
+      if ((remove || removeShell) && !existsSync(rc)) continue;
       const kind = kindOf(rc);
       const before = readText(rc);
-      const next = withShellBlock(before.replace(/^﻿/, ""), { remove, kind });
+      const next = withShellBlock(before.replace(/^﻿/, ""), { remove: remove || removeShell, kind });
       if (save(rc, withBom(kind, next, { existed: existsSync(rc), had: before.startsWith("﻿") }))) changed.push(rc);
     }
-    if (IS_WIN && !remove) {
+    if (IS_WIN && !remove && !removeShell) {
       const policy = executionPolicy();
       if (policyBlocks(policy)) warnings.push(policyNote(policy));
     }
     // An earlier version put bash's block into another file (a login file,
     // on Linux): only one bash file keeps it.
-    if (!remove && !IS_WIN && shells(args).includes("bash")) {
+    if (!remove && !removeShell && !IS_WIN && shells(args).includes("bash")) {
       const keep = RC.bash();
       for (const rc of [...BASH_LOGIN.map((f) => join(homedir(), f)), join(homedir(), ".bashrc")]) {
         if (rc === keep || !existsSync(rc) || !readText(rc).includes(BEGIN)) continue;
@@ -2824,6 +2905,7 @@ const COMMANDS = {
   failed: { run: failed, quiet: true },
   list: { run: list },
   recovery: { run: recovery },
+  recover: { run: recover },
   "worktree-create": { run: async (args) => json(await submitWorktree(args)) },
   "worktree-dismiss": { run: async args => json(await dismissWorktree(args)) },
   "worktree-status": { run: async (args) => json(await worktreeStatus(args)) },

@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, readDocument, writeDocument, theme, shared, setShared, watchFolder, window, focused, nextCommand, settings, keys } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, readDocument, writeDocument, theme, shared, setShared, watchFolder, window, focused, nextCommand, settings, keys } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -13,6 +13,28 @@ function place(s, ps) {
 }
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
+const PLACEHOLDER_TITLES = new Set(["", "tmp", "temp", "home", "~", "/", "workspace", "untitled", "new space"]);
+
+/** Turn an agent's terminal title into a space title, dropping its icon and generic prefixes. */
+export function cleanAgentSpaceTitle(agent) {
+  let s = String(agent?.title ?? "").trim();
+  s = s.replace(/^π\s*[:>]\s*/u, "").replace(/^[^\p{L}\p{N}[(]+/u, "").trim();
+  if (!s || PLACEHOLDER_TITLES.has(s.toLowerCase())) return "";
+  if (/^([~/]|[A-Za-z]:\\)/.test(s) || /^\d+$/.test(s)) return "";
+  const program = agent?.program?.name ?? "";
+  return program && s.toLowerCase() === program.toLowerCase() ? "" : s;
+}
+
+/** An automatic title for an unnamed space whose folder name is only a placeholder such as `tmp`. */
+export function autoSpaceTitle(space, list = []) {
+  if (!space || space.named || !PLACEHOLDER_TITLES.has(String(space.name ?? "").trim().toLowerCase())) return "";
+  const mine = list.filter((a) => a.space === space.id);
+  for (const a of [...mine.filter((a) => a.focused), ...mine.filter((a) => !a.focused)]) {
+    const title = cleanAgentSpaceTitle(a);
+    if (title) return title;
+  }
+  return "";
+}
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
@@ -40,6 +62,7 @@ export default class Spaces extends View {
     this.hierarchy = new Map(); this.verified = new Map(); this.gitRevision = 0;
     this.busy = {}; this.ready = {}; this.at = {}; this.watching = new Set();
     this.shown = new Set(spaces().map(s => s.id)); this.born = {}; this.machines = [];
+    this.autoTitlePending = new Map();
     this.handle = cx.focus_handle();
     this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
     for (const state of Object.values(this.reconnecting)) state.busy = false;
@@ -484,9 +507,31 @@ export default class Spaces extends View {
     const first = this.ordered().map(r => r.w).find(s => available.some(a => a.id === s.id)) ?? available[0];
     if (first) this.select(first, null);
   }
+  autoTitle(sp, list, cx) {
+    const pending = this.autoTitlePending ??= new Map();
+    const ids = new Set(sp.map(s => s.id));
+    for (const id of [...pending.keys()]) if (!ids.has(id)) pending.delete(id);
+    const now = Date.now();
+    for (const s of sp) {
+      if (s.named) { pending.delete(s.id); continue; }
+      const name = autoSpaceTitle(s, list);
+      if (!name) continue;
+      const last = pending.get(s.id);
+      if (last && last.name === name && now - last.at < 60000) continue;
+      pending.set(s.id, {name, at: now});
+      run("space.rename", {id: s.id, name});
+    }
+    cx?.notify?.();
+  }
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
+    const needTitle = sp.some(s => !s.named && PLACEHOLDER_TITLES.has(String(s.name ?? "").trim().toLowerCase()));
+    let agentList = [];
+    if (needTitle) {
+      try { agentList = agents(); } catch { /* agent inventory is optional */ }
+    }
+    this.autoTitle(sp, agentList, cx);
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     this.syncHierarchy(cx);
     const due = this.due(now, sp, panes());

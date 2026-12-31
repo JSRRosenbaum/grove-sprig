@@ -51,7 +51,7 @@ async function setup(documents = new Map()) {
     'gpui-kit': {View: class {}, div: el, svg: el},
     'gpui-base': {v_flex: el, h_flex: el},
     herdr: {
-      spaces: () => world.spaces, panes: () => world.panes, machines: () => world.machines,
+      spaces: () => world.spaces, panes: () => world.panes, agents: () => world.agents ?? [], machines: () => world.machines,
       settings: () => world.settings,
       focused: () => world.focus, run: (name, args) => {
         calls.push({name, args});
@@ -1062,4 +1062,26 @@ test('a restored non-repository is revalidated after becoming a repository while
   await ctx.drain();
   assert.equal(groups(mod)['ash/main'].repo, JSON.stringify(['ash', '/project/.git']));
   assert.equal(documentValue(world, 'sprig-sidebar').spaces.main.git.commonDir, '/project/.git');
+});
+
+test('unnamed tmp spaces take a clean agent title once, and user names stay untouched', async () => {
+  const {mod, world, calls} = await setup();
+  const tmp = {id: 'sp-tmp', machine: null, name: 'tmp', named: false, folder: '/tmp', tabs: [{id: 'tab-1'}], status: null, active: false};
+  const named = {id: 'sp-named', machine: null, name: 'My Project', named: true, folder: '/tmp', tabs: [{id: 'tab-2'}], status: null, active: false};
+  const repo = {id: 'sp-repo', machine: null, name: 'athena', named: false, folder: '/work/athena', tabs: [{id: 'tab-3'}], status: null, active: false};
+  world.spaces = [tmp, named, repo];
+  world.agents = [
+    {space: 'sp-tmp', focused: false, title: 'π: 󰊖 ROR2: Fix Risk of Rain 2 controller detection', program: {name: 'omp'}},
+    {space: 'sp-named', focused: true, title: 'π: other title', program: {name: 'omp'}},
+    {space: 'sp-repo', focused: true, title: 'π: repo title', program: {name: 'omp'}},
+  ];
+  mod.autoTitle(world.spaces, world.agents, {notify() {}});
+  assert.deepEqual(calls.filter((call) => call.name === 'space.rename').map((call) => [call.args.id, call.args.name]), [
+    ['sp-tmp', 'ROR2: Fix Risk of Rain 2 controller detection'],
+  ]);
+  mod.autoTitle(world.spaces, world.agents, {notify() {}});
+  assert.equal(calls.filter((call) => call.name === 'space.rename').length, 1, 'pending rename is not duplicated');
+  tmp.named = true; tmp.name = 'ROR2: Fix Risk of Rain 2 controller detection';
+  mod.autoTitle(world.spaces, world.agents, {notify() {}});
+  assert.equal(calls.filter((call) => call.name === 'space.rename').length, 1);
 });
