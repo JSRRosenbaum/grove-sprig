@@ -97,6 +97,13 @@ pub struct Resolved {
 /// A file spelling seen in a remote pane. Remote panes cannot be checked
 /// against this machine's filesystem, so the terminal fetches it on click.
 pub fn remote_file_path(link: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+    if let Some((host, spelling)) = handler_file_uri(link) {
+        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+            return None;
+        }
+        let path = decode_file_url_path(spelling)?;
+        return if path.starts_with('/') { Some(PathBuf::from(path)) } else { cwd.map(|cwd| cwd.join(path)) };
+    }
     if has_scheme(link) {
         return None;
     }
