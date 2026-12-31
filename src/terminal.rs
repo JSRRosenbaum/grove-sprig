@@ -1507,7 +1507,11 @@ impl TerminalView {
          match target {
              LinkTarget::External(click) if !click.handlers.is_empty() => cx.emit(TerminalEvent::Link(click)),
              LinkTarget::External(click) => {
-                 if let Some(target) = click.native {
+                 if let Some(links::Target::File(path)) = &click.native
+                     && is_image_path(path)
+                 {
+                     crate::window::show_image(path.clone());
+                 } else if let Some(target) = click.native {
                      links::open(&target);
                  }
              }
@@ -1538,7 +1542,7 @@ impl TerminalView {
                     && !output.stdout.is_empty()
                     && std::fs::write(&temp, &output.stdout).is_ok()
                 {
-                    links::open(&links::Target::File(temp));
+                    crate::window::show_image(temp);
                     return;
                 }
             }
@@ -1824,6 +1828,11 @@ fn is_temporary_screenshot(path: &Path) -> bool {
 }
 
 /// Whether these bytes are an image the pane can open.
+pub(crate) fn is_image_path(path: &std::path::Path) -> bool {
+    matches!(path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"))
+}
+
 fn is_image_bytes(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.starts_with(&[0xff, 0xd8, 0xff])
 }

@@ -461,6 +461,19 @@ struct Watched {
 /// A system notification click brings Herdr forward and runs its action or
 /// reaches the mod that posted it. Install this before opening a window so
 /// a click that started Herdr can still reach the mod.
+static IMAGE_QUEUE: std::sync::Mutex<Vec<(std::path::PathBuf, Arc<gpui::RenderImage>)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn show_image(path: std::path::PathBuf) {
+    std::thread::spawn(move || {
+        let Ok(image) = image::open(&path) else { return };
+        let frame = image::Frame::new(image.to_rgba8());
+        let rendered = Arc::new(gpui::RenderImage::new(smallvec::smallvec![frame]));
+        let path = path.clone();
+        // The click path has no App handle. The next window frame picks the file up.
+        IMAGE_QUEUE.lock().unwrap().push((path, rendered));
+    });
+}
+
 pub fn follow_notification_clicks(cx: &mut App) {
     cx.on_system_notification_response(|response, cx| {
         cx.activate(true);
@@ -556,6 +569,8 @@ pub struct AppWindow {
     /// Mod copies by slot (block id, `<stack>#header`, or `overlay:<id>`).
     copies: HashMap<String, Copy>,
     overlays: Vec<Overlay>,
+    /// An image opened from a terminal link, drawn in the window instead of the host viewer.
+    image_viewer: Option<(std::path::PathBuf, Arc<gpui::RenderImage>)>,
     projects: projects::Projects,
     toast_scroll: ScrollHandle,
     folders: BTreeMap<String, Found>,
@@ -702,6 +717,7 @@ impl AppWindow {
             terms: HashMap::new(),
             copies: HashMap::new(),
             overlays: Vec::new(),
+            image_viewer: None,
             projects: Default::default(),
             toast_scroll: ScrollHandle::new(),
             folders: mods::scan(&BTreeMap::new()),
@@ -6019,6 +6035,40 @@ impl AppWindow {
         }
     }
 
+    fn render_image_viewer(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (path, image) = self.image_viewer.clone()?;
+        let viewport = window.viewport_size();
+        let box_size = size(viewport.width * 0.85, viewport.height * 0.85);
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("image").to_owned();
+        Some(div()
+            .absolute().inset_0().id("image-viewer-backdrop")
+            .bg(hsla(0.0, 0.0, 0.0, 0.55))
+            .flex().items_center().justify_center()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.image_viewer = None;
+                cx.notify();
+            }))
+            .child(div()
+                .id("image-viewer")
+                .w(box_size.width).h(box_size.height)
+                .bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(8.0)).shadow_lg()
+                .occlude().overflow_hidden().flex().flex_col()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(div().flex_none().h(settings::z(36.0)).px(settings::z(12.0))
+                    .flex().items_center().justify_between()
+                    .child(div().text_size(settings::z(13.0)).text_color(c("foreground")).child(name))
+                    .child(div().id("image-viewer-close").size(settings::z(24.0))
+                        .flex().items_center().justify_center().rounded_full().cursor_pointer()
+                        .text_color(c("dim")).hover(|s| s.bg(c("raised")).text_color(c("foreground"))).child("×")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.image_viewer = None;
+                            cx.notify();
+                        }))))
+                .child(div().flex_1().min_h_0().flex().items_center().justify_center().p(settings::z(12.0))
+                    .child(img(gpui::ImageSource::Render(image)).max_w_full().max_h_full().object_fit(ObjectFit::Contain))))
+            .into_any_element())
+    }
+
     fn render_overlays(&self, viewport: Size<Pixels>, rendered_dividers: &mut HashSet<(String, usize)>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut windows = Vec::new();
         let mut overlays = Vec::new();
@@ -6791,6 +6841,11 @@ impl Render for AppWindow {
         crate::bench::frame_start();
         crate::terminal::next_frame();
         window.set_rem_size(px(settings::ui_font_size()));
+        if let Ok(mut queued) = IMAGE_QUEUE.lock()
+            && let Some(next) = queued.pop()
+        {
+            self.image_viewer = Some(next);
+        }
         // A terminal the person clicked into becomes the focused pane.
         let clicked = self
             .terms
@@ -6838,6 +6893,7 @@ impl Render for AppWindow {
         let tree = self.render_node(self.shown_chrome(), &focused, None, scope, &mut rendered_dividers, cx);
         let tree = self.window_frame(tree, window, cx);
         let overlays = self.render_overlays(window.viewport_size(), &mut rendered_dividers, cx);
+        let image_viewer = self.render_image_viewer(window, cx);
         // GPUI drops a removed handle without sending its hover-leave callback.
         self.divider_hover.retain(|key| rendered_dividers.contains(key));
         let tracker = self.float_tracker(cx);
@@ -6894,7 +6950,10 @@ impl Render for AppWindow {
             }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" {
-                    if this.pane_drag.is_some() {
+                    if this.image_viewer.take().is_some() {
+                        cx.notify();
+                        cx.stop_propagation();
+                    } else if this.pane_drag.is_some() {
                         this.cancel_pane_drag(cx);
                         cx.stop_propagation();
                     } else if cx.stop_active_drag(window) {
@@ -6924,6 +6983,7 @@ impl Render for AppWindow {
             }))
             .child(tree)
             .children(overlays)
+            .children(image_viewer)
             .children(tracker)
             .children(win_tracker)
             .child(pane_drag)
