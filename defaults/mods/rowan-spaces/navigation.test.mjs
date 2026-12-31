@@ -677,13 +677,11 @@ test('heading click jitter folds but cancelled, stale and cross-herd drags never
     const row = find(mod.render({spawn: fn => fn()}), 'space-a');
     const rendered = texts(row);
     assert.ok(rendered.includes('Graph UI'));
-    assert.equal(row.hint, mod.label(workspace), 'workspace id is exposed in the native tooltip');
-    assert.ok(!rendered.includes(mod.label(workspace)), 'workspace id is not rendered inline');
+    assert.ok(!rendered.includes(mod.label(workspace)), 'workspace id is hidden until hover');
     assert.ok(!rendered.some(text => text.includes(branch)));
     row.hover(true, {notify() {}, stop_propagation() {}});
     const hovered = find(mod.render({spawn: fn => fn()}), 'space-a');
-    assert.equal(hovered.hint, mod.label(workspace));
-    assert.ok(!texts(hovered).includes(mod.label(workspace)), 'hover keeps the id in the tooltip, not the row');
+    assert.ok(texts(hovered).includes(mod.label(workspace)), 'hover shows the workspace id immediately');
   }
 });
 

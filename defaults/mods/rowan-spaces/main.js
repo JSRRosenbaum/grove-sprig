@@ -943,7 +943,6 @@ export default class Spaces extends View {
     const below = drop && all.findIndex(s => s.id === this.drag.id) < all.findIndex(s => s.id === w.id);
     const line = h_flex().relative().id(`space-${w.id}`).h(this.metrics.rowHeight).flex_none().px(compact ? 3 : 14).gap(4).items_center()
       .when(active, e => e.bg(t.selected)).hover(e => e.bg(t.hover)).cursor_pointer()
-      .tooltip(this.label(w) || "…")
       .when(this.cursor === w.id, e => e.border_1().border_color(t.accent))
       .on_hover((on, cx) => {
         this.hoveredSpace = on ? w.id : this.hoveredSpace === w.id ? null : this.hoveredSpace;
@@ -967,6 +966,7 @@ export default class Spaces extends View {
     return line
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground)
         .when(active, e => e.font_semibold()).child(w.name))
+      .when(this.hoveredSpace === w.id, e => e.child(div().flex_none().text_color(t.muted).text_size(this.metrics.fontSize * 0.85).child(this.label(w) || "")))
       .when(this.hoveredSpace === w.id, e => e
         .child(div().id(`space-up-${w.id}`).text_color(t.muted).cursor_pointer()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
