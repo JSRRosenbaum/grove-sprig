@@ -1015,28 +1015,32 @@ impl TerminalView {
         }
     }
 
-    /// Ctrl+V: a remote image, clipboard text, or the key itself.
+    /// Ctrl+V: a remote image, clipboard image/text, or the key itself.
     pub fn paste_image(&mut self, cx: &mut Context<Self>) {
-        if self.send_image(cx) {
+        let Some(item) = cx.read_from_clipboard() else {
+            let bytes = paste_image_fallback(&mut self.grid.borrow_mut().vt, None);
+            if let Some(bytes) = bytes { self.send(&bytes); }
+            return;
+        };
+        if self.address.contains('/') {
+            if let Some(path) = image_file(&item) {
+                self.put_there(vec![path], true, cx);
+                return;
+            }
+        }
+        if let Some(text) = item.text() {
+            let bytes = self.grid.borrow().vt.paste_bytes(&text);
+            self.send(&bytes);
             return;
         }
-        let text = cx.read_from_clipboard().and_then(|c| c.text());
-        let bytes = paste_image_fallback(&mut self.grid.borrow_mut().vt, text.as_deref());
+        if let Some(path) = image_file(&item) {
+            self.dropped(vec![path], cx);
+            return;
+        }
+        let bytes = paste_image_fallback(&mut self.grid.borrow_mut().vt, None);
         if let Some(bytes) = bytes {
             self.send(&bytes);
         }
-    }
-
-    /// An agent on another machine reads that machine's clipboard, so this
-    /// one's image goes there as a file, and its path is pasted. A local
-    /// program reads the clipboard itself: nothing to do.
-    fn send_image(&self, cx: &mut Context<Self>) -> bool {
-        if !self.address.contains('/') {
-            return false;
-        }
-        let Some(path) = cx.read_from_clipboard().and_then(|item| image_file(&item)) else { return false };
-        self.put_there(vec![path], true, cx);
-        true
     }
 
     /// Copies the selection to the clipboard (and the primary selection on Linux).
