@@ -2,6 +2,89 @@
 
 Canonical source: https://github.com/JSRRosenbaum/grove-sprig (`main`).
 
+## Three-host deployment — 2026-11-02
+
+The owner authorized deployment of code commit `6c182c1` to Nix, Rowan and Ash,
+and explicitly approved reopening the Rowan frontend. App, paired core, native
+annotation/review runtimes and effective host key profiles are installed on all
+three. Runtime names and state identities remain `herdr-app`/`herdr-core`.
+
+| Host | Frontend state after deployment | Existing live terminal PIDs preserved |
+|---|---|---:|
+| Nix | Installed; no production GUI launched | 51 |
+| Rowan | Updated window 2 reopened and verified | 24 |
+| Ash | Installed; no production GUI launched | 15 |
+
+Only planned `hc update --from` handovers changed production core server PIDs.
+All existing terminal addresses and process identities survived. Rowan also
+retained all 24 observed TTYs; its workspace, tab, pane, zoom, 49 existing sidebar
+aliases and both herds were preserved. Older holders remain intentionally alive.
+Nix's existing bundled loader/runtime is retained for its NixOS environment;
+the four deployed ELF files have the same qualified hashes on every host.
+Nix's registered `rowan` logical core ID matches the authoritative Rowan ID.
+Its `auri` connection is target `ash`, core session `auri`, not an SSH host
+called Auri.
+
+Installed runtimes reported versions, native mod checks passed, and actual
+isolated `terminal.clear` RPC checks on all hosts removed an old marker while
+retaining the cursor line. Owned smoke cores/displays were cleaned up.
+The live Rowan GUI rendered without reported configuration/mod errors.
+Nix/Ash desktop interaction was not exercised.
+
+After the owner reported the tab-name prompt, Rowan's authored profile was set
+to `[ui] prompt_new_tab_name = false` and reloaded without changing bindings.
+Cua-delivered prefix+c in an isolated matching profile created numbered tab 2
+with no prompt. Keep this preference on future Rowan installs by passing
+`--legacy-config ~/.config/herdr-app/legacy-profile.toml`; do not reimport the
+retired snapshot/defaults over the owner's newer choice. Ash already disables
+the prompt; Nix retains its own imported local preference.
+
+Rollback/evidence:
+`~/.local/state/herdr-app/sprig-deploy-6c182c1/` on Rowan;
+`~/.local/state/herdr-app/sprig-deploy-6c182c1-01a19f1e/` on Nix/Ash.
+The central private payload/receipt directory is
+`/mnt/tank/AppCaches/rowan-dev/sprig-deploy-20261102-6c182c1/`.
+Rollback launchers/configuration only as needed; never overwrite progressed
+conversation, core or view state with old snapshots.
+
+
+## Background workspace focus repair — 2026-11-02
+
+CLI `space.new` now creates structure without selecting it in the addressed
+window. Its current workspace, tab, pane and explicit machine selection remain
+unchanged; other windows retain their own view too. Keys and clicks still show
+the new workspace. Scripts intentionally switching views use `space.select` on
+the returned `space` ID. Worktrunk and Workthreads were migrated accordingly;
+Workthreads `--no-focus` no longer briefly selects and restores another view.
+Benchmark and recording/test setup callers now select their intended target.
+
+The root causes were unconditional model selection on creation, shared-document
+fallback replacing an intentional empty view, and premature clearing of the
+old pane before focus synchronization. The latter left a hidden terminal's
+keyboard focus live, allowing render to select its old workspace again.
+
+Observed in an actual isolated two-window Linux release run: background local
+and remote creation, shared rename propagation, empty-machine/no-selection
+preservation, Workthreads focus/no-focus, Cua-delivered legacy new-workspace
+keys, and intentional Worktrunk creation/selection all passed. The second
+window remained on its own terminal. Final suites: 304 app unit tests plus
+COLRv1/GPU/contract checks, 47 Python, 50 Node and 27 Bun. The permanent model
+regression checks workspace/tab/pane/zoom preservation and foreground selection.
+
+All builds ran on Ash. Linux app SHA-256:
+`ea4cd0cd731806a1910565b71d1c614074c95246085c2790ca640ee102de02ce`.
+The corrected unsigned Windows package has 307 verified manifest entries on
+Rowan and no dynamic MSVC CRT import. Its SHA-256:
+`cfe770c31eee7093c2bab502ae48911cb27f0c491f0504db1965f60d5f36bee8`.
+The latest Windows artifact was **not executed on Lappy**: its configured
+Windows SSH route went offline. Earlier superseded test results do not qualify it.
+Physical Windows GUI qualification remains outstanding.
+
+Evidence and staged artifacts:
+`/mnt/tank/AppCaches/rowan-dev/sprig-workspace-focus-20261102/`.
+Production frontends, cores and OMP sessions were not stopped or replaced.
+
+
 ## Current adopted upgrade — 2026-11-02
 
 Joseph subsequently authorized **all reviewed upstream improvements**, not just
@@ -121,8 +204,10 @@ Always isolate app home, core session, runtime/config/state paths and display;
 never use a production core stop/restart as a test.
 
 The installer validates inputs and ownership, rejects symlinked descendants,
-retains fresh platform shortcuts, prunes only unchanged obsolete overlay bindings,
-and allocates rollback copies before replacement. Caught I/O failures roll back
+and replaces newer global/terminal captures with an explicit legacy key profile.
+Per-machine profiles preserve source-specific plugin availability; normal keys
+and UI preferences remain frontend-local unless server-keymap mode is explicit.
+It allocates rollback copies before replacement. Caught I/O failures roll back
 file bytes without new allocation. Power-loss durability, concurrent installation
 and adversarial directory-swap races are not promised; use an exclusive trusted
 configuration directory. Backups are retained even when an install fails.
@@ -243,3 +328,88 @@ requalified in this consolidation; their existing consumer behavior tests passed
 Rowan's `just`/Bun shims lacked selected installed versions, so Python/Node ran
 directly and the Bun check used Ash's installed runtime. No global tool configuration
 was changed to conceal that limitation.
+
+## Legacy interaction contract — 2026-11-02
+
+The owner requested exact legacy keybinding parity, with newer conflicting
+bindings displaced rather than retained as aliases. The behavior oracle is
+Herdr 0.9.5 at `5ea51c013a3fc6bc783b80caacf0f3a39575e70a`, together with each
+frontend's actual legacy configuration.
+
+Normal bindings, prefix and UI preferences remain frontend-local by default.
+The selected endpoint supplies its custom commands, not its entire keymap.
+`--legacy-key-source server` explicitly selects the full endpoint profile;
+`--legacy-machine-config NAME=PATH` supplies each named endpoint's configuration.
+An unknown endpoint has no inherited local plugin commands. Profiles are selected
+independently in each window.
+
+This ports the real prefix dispatcher, Navigate and per-terminal Go To modes,
+copy/search mode, field kill/yank controls, pane sizing, scrollback editing,
+worktree launchers, annotation editor/manager and configured plugin actions.
+The prefix stays active until consumed or cancelled; unknown suffixes do not leak
+into the shell. The legacy help panel shows the effective map. New global and
+terminal captures are replaced by the installer, with rollback backups.
+
+### Reproducing the paired core
+
+The app's clear-scrollback action requires Sprig's paired core, not an unpatched
+upstream binary. Its source is retained as checksum-pinned patches in this same
+repository, including the separate Ghostty submodule delta:
+
+```sh
+python3 scripts/prepare-sprig-core.py /new/path/sprig-core
+cargo build --locked --release --manifest-path /new/path/sprig-core/Cargo.toml -p herdr-core
+```
+
+The preparation command refuses an existing destination, verifies patch hashes,
+fetches the exact upstream core and renderer revisions, and checks each patch
+before applying it. It does not install anything or touch a running core.
+Use the core's documented Zig/toolchain prerequisites. Build on Ash.
+
+`terminal.clear` clears authoritative primary-screen history while retaining
+the complete visible wrapped cursor line, parser/mode state, hyperlinks and
+palette overrides. Alternate-screen clearing returns false. Clear intent and
+actual pending DEC mode transitions survive slow-viewer loss/resynchronization;
+no shell input is injected to simulate the operation.
+
+### Qualification boundary
+
+The Linux app passed 303 unit tests, 26 COLRv1 tests, command/notice/skill checks
+and both actual GPU pixel-readback checks. Final adapter suites passed 47 Python,
+50 Node and 27 Bun tests. The standalone annotation runtime passed 70 Rust tests;
+the retained review runtime passed 188.
+The final core suite passed serially with `HC_TEST_WATCHDOG_S=180`; its default
+30-second per-binary watchdog is too short for the serialized integration suite.
+The renderer wrapper passed 15 tests, including dirty-prompt clear, hyperlinks
+and explicit palette overrides.
+
+Private Xvfb/Cua runs exercised two independent windows, effective key help,
+held/repeated/cancelled prefix input, pane split/cycle/resize, Navigate, Go To,
+new-tab prompts, clipboard paste followed by Ctrl+C field clearing, empty remote
+machine selection and keyboard-origin source-owned remote launch. The standalone
+annotation editor saved a real record in the private store, and copy-context
+export was read back from the clipboard. The Worktrunk picker created branch
+`wt` and its actual checkout in the owned fixture. All 35 installed mods passed
+native checking. Tests never used the user's display or stopped production
+app/core/OMP sessions. Private Xvfb mouse-drag qualification was blocked by Cua's
+unavailable uinput slave device; no synthetic desktop bypass was substituted.
+
+Windows binaries use static MSVC CRT linkage: a separate VC++ Redistributable is
+not required by these executables. Final native execution on Lappy passed
+58 key/field/copy/link tests plus 3 core clear and 11 wire tests. An isolated
+ConPTY shell accepted `abc`, displayed `SPRIG_INPUT_abc`, then cleared the
+pre-clear marker from authoritative readback. All 306 manifest-listed package
+files matched on Rowan and Lappy.
+SSH session 0 is not an interactive desktop. Physical Windows Ctrl-click,
+mouse-drag selection, rendering and desktop clipboard feedback remain unverified;
+native tests and ConPTY checks do not substitute for those gestures.
+
+Final Linux release source was rebuilt from the canonical core patches and
+byte-compared against the fully qualified source. SHA-256:
+app `5ca53d411a5582ff4145f870719e5ec138fcd104ff1092a0c346c0e94c1c25e6`;
+core `7759757b1a803bd9c7dd8348341e51f757c93675152de068501f1d9b337d3d21`.
+The Windows package SHA-256 is
+`b16b9a45f2bbe7bee1303ab02bac48af0c8aefcb65e5a21f8b40738f18c34233`.
+This parity update is staged separately, not installed over live sessions.
+
+
