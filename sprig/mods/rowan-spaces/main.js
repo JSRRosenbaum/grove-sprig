@@ -113,7 +113,8 @@ export default class Spaces extends View {
         if (parts[0] === old) { this.state.labels[JSON.stringify([id, parts[1]])] = value; delete this.state.labels[key]; changed = true; }
       }
     }
-    const keys = new Set(["@local", ...this.machines.map(m => this.machineKey(m.name)), ...machines().map(m => this.machineKey(m.name)), ...Object.keys(this.reconnecting).map(name => this.machineKey(name)), ...sp.map(s => this.machineKey(s.machine))]);
+    const machineSnapshot = machines();
+    const keys = new Set(["@local", ...this.machines.map(m => this.machineKey(m.name)), ...machineSnapshot.map(m => this.machineKey(m.name)), ...Object.keys(this.reconnecting).map(name => this.machineKey(name)), ...sp.map(s => this.machineKey(s.machine))]);
     for (const key of keys) if (!this.state.herds.some(h => h.members.includes(key))) { this.state.herds[0].members.push(key); changed = true; }
     for (const h of this.state.herds) if (!h.sectionOrder) {
       h.members.sort((a,b) => a === "@local" ? -1 : b === "@local" ? 1 : this.machineName(a).localeCompare(this.machineName(b)));
@@ -124,6 +125,7 @@ export default class Spaces extends View {
       if (!this.state.labels[key]) { this.state.labels[key] = `w${(this.state.nextLabel++).toString(36).toUpperCase()}`; changed = true; }
     }
     if (changed) this.save();
+    return machineSnapshot;
   }
   label(s) { return this.state.labels[this.spaceKey(s)]; }
   remember(sp, ps) {
@@ -158,13 +160,26 @@ export default class Spaces extends View {
     const available = spaces().filter(s => target.members.includes(this.machineKey(s.machine)) &&
       machines().some(m => m.name === s.machine && m.layout === "ready"));
     const remembered = available.find(s => s.id === target.last?.space);
-    const first = this.ordered().map(r => r.w).find(s => available.some(a => a.id === s.id)) ?? available[0];
+    const first = this.ordered(spaces(), panes()).map(r => r.w).find(s => available.some(a => a.id === s.id)) ?? available[0];
     if (remembered) this.select(remembered, target.last);
     else if (first) this.select(first, null);
   }
   command(c, cx) {
     const h = this.herd(), all = this.state.herds, at = all.indexOf(h);
     if (c === "prefix-cancel") return;
+    const worktree = /^worktree-(new|open|remove)(?::(.+))?$/.exec(c);
+    if (worktree) {
+      let target = focused()?.space;
+      if (worktree[2]) { try { target = decodeURIComponent(worktree[2]); } catch { return; } }
+      const current = spaces().find(s => s.id === target && h.members.includes(this.machineKey(s.machine)));
+      if (!current || !machines().some(m => m.name === current.machine && m.layout === "ready")) return;
+      const action = worktree[1];
+      const folder = (focused()?.space === current.id && focused()?.cwd) || place(current, panes());
+      openOverlay({mod: "square-dracula-worktree", kind: "dialog", frame: "none",
+        ...(action === "open" ? {width: 560, height: 480} : {width: 460, height: 280}),
+        props: {space: current.id, machine: current.machine, folder, action}});
+      return;
+    }
     if (c === "focus") {
       this.cursor = focused()?.space;
       this.handle.focus();
@@ -180,7 +195,7 @@ export default class Spaces extends View {
     if (c === "font-larger") { this.setFontRatio(this.fontMetrics().ratio * 100 + 5); return; }
     if (c === "font-reset") { this.setFontRatio(80); return; }
     if (/^font-ratio:\d+(?:\.\d+)?$/.test(c)) { this.setFontRatio(Number(c.slice(11))); return; }
-    if (c === "inspect") setShared("rowan.sidebar.inspect", {state: this.state, order: this.ordered().map(r => r.w.id), repos: this.ordered().filter(r => r.g).map(r => r.g.repo)});
+    if (c === "inspect") setShared("rowan.sidebar.inspect", {state: this.state, order: this.ordered(spaces(), panes()).map(r => r.w.id), repos: this.ordered(spaces(), panes()).filter(r => r.g).map(r => r.g.repo)});
     else if (c.startsWith("active:")) this.activeCommand(c.slice(7));
     else if (c === "herd-add") this.addHerd();
     else if (/^herd-select:\d+$/.test(c)) this.switchHerd(Number(c.slice(12)));
@@ -203,12 +218,12 @@ export default class Spaces extends View {
       if (h.members.includes(key)) this.toggleMachine(key);
     } else if (c.startsWith("repo-toggle:")) {
       let repo; try { repo = decodeURIComponent(c.slice(12)); } catch { return; }
-      if (this.ordered().some(r => r.g?.repo === repo)) this.toggleRepo(repo);
+      if (this.ordered(spaces(), panes()).some(r => r.g?.repo === repo)) this.toggleRepo(repo);
     }
     else if (c === "herd-prev" || c === "herd-next") this.switchHerd(all[(at + (c === "herd-next" ? 1 : -1) + all.length) % all.length].id);
     else if (c === "workspace-prev" || c === "workspace-next" || /^workspace-select:\d+$/.test(c)) {
       const numeric = c.startsWith("workspace-select:");
-      const rows = this.ordered().filter(r => h.members.includes(this.machineKey(r.w.machine)) &&
+      const rows = this.ordered(spaces(), panes()).filter(r => h.members.includes(this.machineKey(r.w.machine)) &&
         (numeric || machines().some(m => m.name === r.w.machine && m.layout === "ready")));
       if (!rows.length) return;
       const i = rows.findIndex(r => r.w.id === focused()?.space);
@@ -218,7 +233,7 @@ export default class Spaces extends View {
   }
   keyboard(event, cx) {
     if (event.modifiers.control || event.modifiers.platform || event.modifiers.alt) return;
-    const rows = this.ordered().filter(r => machines().some(m => m.name === r.w.machine && m.layout === "ready"));
+    const rows = this.ordered(spaces(), panes()).filter(r => machines().some(m => m.name === r.w.machine && m.layout === "ready"));
     if (event.key === "escape") {
       this.cursor = null;
       run("pane.go", {direction: "right"});
@@ -350,7 +365,7 @@ export default class Spaces extends View {
     if (this.drag || this.machineDrag) { this.drag = null; this.machineDrag = null; cx.notify(); }
   }
   moveSpace(w, direction) {
-    const same = this.ordered().map(r => r.w).filter(s => s.machine === w.machine);
+    const same = this.ordered(spaces(), panes()).map(r => r.w).filter(s => s.machine === w.machine);
     const i = same.findIndex(s => s.id === w.id), other = same[i + direction];
     if (!other || machines().find(m => m.name === w.machine)?.layout !== "ready") return;
     this.queueMove(w, other);
@@ -562,8 +577,7 @@ export default class Spaces extends View {
 
 
   menu(w) { openOverlay({mod: "square-dracula-menu", kind: "popup", frame: "none", width: 200, height: 260, props: {tab: "space", target: {id: w.id}}}); }
-  ordered() {
-    const sp = spaces(), ps = panes();
+  ordered(sp, ps) {
     for (const w of sp) if (!this.shown.has(w.id) && (where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500)) this.shown.add(w.id);
     const list = sp.map(w => ({w, g: this.git[where(w, ps)] ?? null}));
     // A repository is scoped by the complete machine profile and canonical common dir.
@@ -578,13 +592,12 @@ export default class Spaces extends View {
     const keys = this.herd().members;
     return keys.flatMap(k => out.filter(r => this.machineKey(r.w.machine) === k && this.shown.has(r.w.id)));
   }
-  row(r, t, compact) {
+  row(r, t, compact, machineSnapshot, sp) {
     const w = r.w, active = w.active;
-    const ready = machines().some(m => m.name === w.machine && m.layout === "ready");
+    const ready = machineSnapshot.some(m => m.name === w.machine && m.layout === "ready");
     const status = r.groupStatus ?? w.status;
     const drop = this.drag?.moved && this.drag.over === w.id;
-    const all = drop ? spaces() : [];
-    const below = drop && all.findIndex(s => s.id === this.drag.id) < all.findIndex(s => s.id === w.id);
+    const below = drop && sp.findIndex(s => s.id === this.drag.id) < sp.findIndex(s => s.id === w.id);
     const line = h_flex().relative().id(`space-${w.id}`).h(this.metrics.rowHeight).flex_none().px(compact ? 3 : 14).gap(4).items_center()
       .when(active, e => e.bg(t.selected)).hover(e => e.bg(t.hover)).cursor_pointer()
       .when(this.cursor === w.id, e => e.border_1().border_color(t.accent))
@@ -619,12 +632,12 @@ export default class Spaces extends View {
           .on_click((_e,cx) => { cx.stop_propagation(); this.moveSpace(w, 1); }).child("↓")))
       .child(div().w(Math.ceil(this.metrics.fontSize * 2.8)).flex_none().text_right().text_color(t.muted).child(this.label(w) || "…"));
   }
-  grouped(t, compact, rows) {
+  grouped(t, compact, rows, machineSnapshot, sp) {
     const h = this.herd();
     const keys = h.members;
     return keys.flatMap((key, index) => {
       const machine = this.machineName(key);
-      const layout = machines().find(m => m.name === machine)?.layout;
+      const layout = machineSnapshot.find(m => m.name === machine)?.layout;
       const repair = this.reconnecting[machine];
       const profile = this.machines.find(m => m.name === machine) ?? repair?.machine;
       const rebuilt = this.rebuilt(profile) || Boolean(repair);
@@ -671,7 +684,7 @@ export default class Spaces extends View {
       if (folded || rebuilt) return [head, ...menu];
       const content = [], emitted = new Set();
       for (const r of mine) {
-        if (!r.g) { content.push(this.row(r,t,compact)); continue; }
+        if (!r.g) { content.push(this.row(r,t,compact,machineSnapshot,sp)); continue; }
         const repo = r.g.repo;
         if (emitted.has(repo)) continue;
         emitted.add(repo);
@@ -679,9 +692,9 @@ export default class Spaces extends View {
         const root = group.find(child => !child.g.linked) || group[0];
         const rest = group.filter(child => child !== root);
         const groupStatus = closed ? ["blocked", "done", "working", "idle"].find(status => group.some(child => child.w.status === status)) : null;
-        content.push(this.row({...root, groupStatus, foldRepo: rest.length ? repo : null}, t, compact));
+        content.push(this.row({...root, groupStatus, foldRepo: rest.length ? repo : null}, t, compact, machineSnapshot, sp));
         for (const [index, child] of rest.entries()) if (!closed || child.w.active) {
-          content.push(this.row({...child, tree: child.g.linked ? (index === rest.length - 1 ? "└─" : "├─") : null}, t, compact));
+          content.push(this.row({...child, tree: child.g.linked ? (index === rest.length - 1 ? "└─" : "├─") : null}, t, compact, machineSnapshot, sp));
         }
       }
       return [head, ...menu, ...content];
@@ -695,11 +708,11 @@ export default class Spaces extends View {
       this.metricKey = metricKey;
       setShared("rowan.sidebar.metrics", this.metrics);
     }
-    this.inventory(sp); this.remember(sp, ps);
+    const machineSnapshot = this.inventory(sp); this.remember(sp, ps);
     const h = this.herd(), scoped = sp.filter(s => h.members.includes(this.machineKey(s.machine)));
     const current = scoped.find(s => s.id === focused()?.space);
-    const selectedReady = Boolean(current && machines().some(m => m.name === current.machine && m.layout === "ready"));
-    const scope = {herd: h.id, machineKeys: h.members.map(key => this.machineName(key) ?? "@local"), spaceIds: scoped.map(s => s.id), labels: Object.fromEntries(scoped.map(s => [s.id, this.label(s)])), selectedReady, empty: scoped.length === 0};
+    const selectedReady = Boolean(current && machineSnapshot.some(m => m.name === current.machine && m.layout === "ready"));
+    const scope = {herd: h.id, machineKeys: h.members.map(key => this.machineName(key) ?? "@local"), spaceIds: scoped.map(s => s.id), orderedIds: this.ordered(sp, ps).map(r => r.w.id), labels: Object.fromEntries(scoped.map(s => [s.id, this.label(s)])), selectedReady, empty: scoped.length === 0};
     const surface = selectedReady ? "rowan-workspace" : "rowan-empty";
     if (surface !== this.surfaceDesired) {
       this.surfaceDesired = surface;
@@ -709,7 +722,7 @@ export default class Spaces extends View {
     }
     const json = JSON.stringify(scope);
     if (json !== this.scopeJson) { this.scopeJson = json; setShared("rowan.sidebar.scope", scope); }
-    const rows = this.ordered();
+    const rows = this.ordered(sp, ps);
     const tabs = h_flex().w_full().h(this.metrics.rowHeight + 6).flex_none().px(14).gap(3).items_center().justify_center().text_size(this.metrics.fontSize).text_color(t.muted);
     for (const item of this.state.herds) tabs.child(div().id(`herd-${item.id}`).px(5).py(3).cursor_pointer().when(item.id === h.id, e => e.bg(t.selected).text_color(t.foreground)).hover(e => e.bg(t.hover)).on_click((_e,cx) => { this.switchHerd(item.id); cx.notify(); }).child(String(item.id)));
     tabs.child(div().id("herd-add").px(5).cursor_pointer().hover(e => e.bg(t.hover)).on_click((_e,cx) => { this.addHerd(); cx.notify(); }).child("+"));
@@ -720,7 +733,8 @@ export default class Spaces extends View {
     const bindings = keys().filter(k => k.section === "global" || k.section === "terminal" ||
       (layoutName && k.section === `layout:${layoutName}`));
     const priority = s => s === "terminal" ? 2 : s.startsWith("layout:") ? 1 : 0;
-    const help = bindings.find(k => k.action === "app.help" &&
+    const legacyHelp = bindings.some(k => k.action === "mod.open:rowan-help");
+    const help = bindings.find(k => k.action === (legacyHelp ? "mod.open:rowan-help" : "app.help") &&
       !bindings.some(other => other.keys === k.keys && priority(other.section) > priority(k.section)));
     const helpHint = help ? `Keybinds (${help.keys})` : "Keybinds";
     return v_flex().size_full().min_h(0).pt(12).bg(t.chrome).text_size(this.metrics.fontSize).child(tabs)
@@ -729,9 +743,9 @@ export default class Spaces extends View {
       .on_hover((on, cx) => { if (!on) this.cancelDrag(cx); })
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().mode("always")
         .when(h.members.length === 0, e => e.child(div().id("empty-herd").px(12).py(8).text_color(t.dim).child("Empty herd — move a machine here from its heading menu.")))
-        .children(this.grouped(t, compact, rows)))
+        .children(this.grouped(t, compact, rows, machineSnapshot, sp)))
       .child(h_flex().id("sidebar-help").h(this.metrics.rowHeight + 4).flex_none().items_center().justify_center()
-        .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => run("app.help"))))
+        .child(ratioControl("sidebar-help-button", compact ? "?" : "Keys", helpHint, () => legacyHelp ? run("mod.open", {name: "rowan-help"}) : run("app.help"))))
       .when(!compact, e => e.child(h_flex().id("sidebar-font-controls").px(14)
         .h(this.metrics.rowHeight + 4).flex_none().gap(3).items_center().justify_center()
         .child(ratioControl("sidebar-font-smaller", "−", "Smaller sidebar text", () => this.command("font-smaller")))

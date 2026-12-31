@@ -45,7 +45,7 @@ async function setup() {
       },
       shared: key => values.get(key), setShared: (key, value) => values.set(key, value),
       theme: () => ({dim: 'dim', foreground: 'fg', selected: 'selected', hover: 'hover', chrome: 'chrome', unknown: 'unknown'}),
-      window: () => ({active: false, layout_name: world.layout}), keys: () => world.keys, openOverlay() {}, exec() {}, hc: args => world.hc(args), watchFolder() {}, nextCommand() {},
+      window: () => ({active: false, layout_name: world.layout}), keys: () => world.keys, openOverlay: spec => calls.push({name: 'openOverlay', spec}), exec() {}, hc: args => world.hc(args), watchFolder() {}, nextCommand() {},
     },
   };
   const source = await readFile(new URL('./main.js', import.meta.url), 'utf8');
@@ -70,6 +70,22 @@ async function setup() {
 const space = (id, machine = null) => ({id, machine, name: id, folder: `/${id}`, tabs: [{id: `${id}-tab`}], status: null, active: false});
 const repo = (machine, dir) => JSON.stringify([machine, dir]);
 const git = (machine, folder, common, linked = false) => ({key: JSON.stringify([machine, folder]), value: {repo: repo(machine, common), name: 'project', linked}});
+
+test('worktree commands retain focused context and reject stale or offline workspaces', async () => {
+  const {mod, world, calls} = await setup();
+  const s = space('a'); world.spaces = [s]; world.focus = {space: 'a', tab: 'a-tab', cwd: '/a/live'};
+  mod.inventory(world.spaces);
+  for (const action of ['new', 'open', 'remove']) mod.command(`worktree-${action}`);
+  assert.deepEqual(calls.map(c => c.spec.props.action), ['new', 'open', 'remove']);
+  assert.equal(calls[0].spec.props.folder, '/a/live');
+  assert.equal(calls[0].spec.props.space, 'a');
+  const other = space('other'); world.spaces.push(other);
+  mod.command('worktree-open:other');
+  assert.equal(calls[3].spec.props.space, 'other'); assert.equal(calls[3].spec.props.folder, '/other');
+  calls.length = 0; world.machines[0].layout = 'unavailable'; mod.command('worktree-remove');
+  world.machines[0].layout = 'ready'; world.focus.space = 'stale'; mod.command('worktree-new');
+  assert.equal(calls.length, 0);
+});
 
 test('tab reordering uses the live focused tab and adjacent index only', async () => {
   const {mod, world, calls} = await setup();
@@ -151,13 +167,15 @@ test('labels survive reorder and reload', async () => {
 });
 
 test('identical repository paths on distinct profiles remain separate', async () => {
-  const {mod, world} = await setup();
+  const {mod, world, values} = await setup();
   const a = space('a', 'ash'), b = space('b', 'ash-other');
   world.spaces = [a, b]; world.machines.push({name: 'ash', layout: 'ready'}, {name: 'ash-other', layout: 'ready'});
   mod.machines = [{id: 'one', name: 'ash'}, {id: 'two', name: 'ash-other'}]; mod.inventory(world.spaces);
   const ga = git('ash', a.folder, '/same/.git'), gb = git('ash-other', b.folder, '/same/.git');
   mod.git[ga.key] = ga.value; mod.git[gb.key] = gb.value; mod.shown = new Set(['a', 'b']);
-  const rows = mod.ordered(); assert.equal(rows.length, 2); assert.notEqual(rows[0].g.repo, rows[1].g.repo);
+  mod.command('inspect');
+  const repos = values.get('rowan.sidebar.inspect').repos;
+  assert.equal(repos.length, 2); assert.notEqual(repos[0], repos[1]);
   mod.command(`repo-toggle:${encodeURIComponent(ga.value.repo)}`);
   assert.equal(mod.repoFolded.has(ga.value.repo), true); assert.equal(mod.repoFolded.has(gb.value.repo), false);
 });
@@ -390,7 +408,7 @@ test('cross-machine, disconnected, removed and off-herd drag targets cannot muta
 });
 
 test('section order migrates once, persists per herd and drives navigation across renamed profiles', async () => {
-  const {mod, create, world, calls} = await setup();
+  const {mod, create, world, calls, values} = await setup();
   world.spaces = [space('local'), space('z/work', 'z'), space('ash/work', 'ash')];
   world.machines.push({name: 'z', layout: 'ready'}, {name: 'ash', layout: 'ready'});
   mod.machines = [{id: 'z-id', name: 'z'}, {id: 'ash-id', name: 'ash'}];
@@ -398,7 +416,8 @@ test('section order migrates once, persists per herd and drives navigation acros
   assert.equal(mod.herd().members.join(','), '@local,id:ash-id,id:z-id');
   mod.command('machine-reorder:z:up'); mod.command('machine-reorder:z:up');
   assert.equal(mod.herd().members.join(','), 'id:z-id,@local,id:ash-id');
-  assert.equal(mod.ordered().map(r => r.w.id).join(','), 'z/work,local,ash/work');
+  mod.render({spawn() {}});
+  assert.equal(values.get('rowan.sidebar.scope').orderedIds.join(','), 'z/work,local,ash/work');
   world.focus = {space: 'z/work', tab: 'z/work-tab'};
   mod.command('workspace-next'); assert.equal(calls.at(-1).args.id, 'local');
   const reloaded = create(); reloaded.machines = mod.machines;
