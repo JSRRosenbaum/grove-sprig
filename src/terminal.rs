@@ -1431,13 +1431,27 @@ impl TerminalView {
 
     fn click_link(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let remote = self.address.contains('/');
-        if remote || crate::wsl::active().is_none() {
-            if let Some((target, _)) = self.link_at_with(pos, |path| Some(links::resolve(path, self.cwd.as_deref(), remote))) {
-                Self::open_link(target, cx);
-                return true;
-            }
-            return false;
-        }
+         if remote || crate::wsl::active().is_none() {
+             let mut remote_path = None;
+             if let Some((target, _)) = self.link_at_with(pos, |path| {
+                 let resolved = links::resolve(path, self.cwd.as_deref(), remote);
+                 if remote && resolved.native.is_none() {
+                     remote_path = links::remote_file_path(path, self.cwd.as_deref());
+                 }
+                 Some(resolved)
+             }) {
+                 Self::open_link(target, cx);
+                 return true;
+             }
+             if let Some(path) = remote_path {
+                 let host = self.address.split('/').next().unwrap_or_default().to_owned();
+                 if !host.is_empty() {
+                     Self::open_remote_file(host, path);
+                     return true;
+                 }
+             }
+             return false;
+         }
         let (terminal, query) = self.link_query(pos);
         self.link_click_resolver = None;
         if query.paths.is_empty() {
@@ -1472,16 +1486,34 @@ impl TerminalView {
         true
     }
 
-    fn open_link(target: LinkTarget, cx: &mut Context<Self>) {
-        match target {
-            LinkTarget::External(click) if !click.handlers.is_empty() => cx.emit(TerminalEvent::Link(click)),
-            LinkTarget::External(click) => {
-                if let Some(target) = click.native {
-                    links::open(&target);
-                }
+     fn open_link(target: LinkTarget, cx: &mut Context<Self>) {
+         match target {
+             LinkTarget::External(click) if !click.handlers.is_empty() => cx.emit(TerminalEvent::Link(click)),
+             LinkTarget::External(click) => {
+                 if let Some(target) = click.native {
+                     links::open(&target);
+                 }
+             }
+             LinkTarget::Terminal(address) => cx.emit(TerminalEvent::Peek(address)),
+         }
+     }
+
+    fn open_remote_file(host: String, path: std::path::PathBuf) {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("remote-file");
+        let temp = std::env::temp_dir().join(format!("sprig-{}-{name}", std::process::id()));
+        std::thread::spawn(move || {
+            let Some(path) = path.to_str() else { return };
+            let output = std::process::Command::new("hc")
+                .args(["exec", "--on", &host, "cat", path])
+                .output();
+            if let Ok(output) = output
+                && output.status.success()
+                && !output.stdout.is_empty()
+                && std::fs::write(&temp, &output.stdout).is_ok()
+            {
+                links::open(&links::Target::File(temp));
             }
-            LinkTarget::Terminal(address) => cx.emit(TerminalEvent::Peek(address)),
-        }
+        });
     }
 
     /// The link at a window position, and where it shows. A `None` from

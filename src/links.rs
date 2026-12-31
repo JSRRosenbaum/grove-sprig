@@ -94,6 +94,16 @@ pub struct Resolved {
     guest_file: Option<PathBuf>,
 }
 
+/// A file spelling seen in a remote pane. Remote panes cannot be checked
+/// against this machine's filesystem, so the terminal fetches it on click.
+pub fn remote_file_path(link: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+    if has_scheme(link) {
+        return None;
+    }
+    let bare = without_suffix(link, true);
+    expand_file(bare, cwd, false)
+}
+
 /// What a link opens. File paths count only when they exist here; relative
 /// ones need the terminal's folder.
 pub fn resolve(link: &str, cwd: Option<&Path>, remote: bool) -> Resolved {
@@ -502,22 +512,55 @@ fn open_system(arg: &std::ffi::OsStr) {
 
 #[cfg(not(windows))]
 fn open_system(arg: &std::ffi::OsStr) {
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    let spawned = std::process::Command::new(opener)
-        .arg(arg)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
+     let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+     let mut command = std::process::Command::new(opener);
+     command
+         .arg(arg)
+         .stdin(std::process::Stdio::null())
+         .stdout(std::process::Stdio::null())
+         .stderr(std::process::Stdio::null());
+     fill_display_env(&mut command);
+     let spawned = command.spawn();
     match spawned {
         // Reaped off the UI thread so it never lingers as a zombie.
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-        Err(e) => tracing::warn!("cannot run {opener}: {e}"),
+         Err(e) => tracing::warn!("cannot run {opener}: {e}"),
+     }
+ }
+ 
+/// A frontend restored from a systemd/SSH launch can have `DISPLAY` but no
+/// `WAYLAND_DISPLAY`. Browser wrappers then refuse to guess a compositor.
+/// Ask the already-known Hyprland instance for its socket before launching one.
+#[cfg(not(windows))]
+fn fill_display_env(command: &mut std::process::Command) {
+    let need_wayland = std::env::var_os("WAYLAND_DISPLAY").is_none();
+    let need_display = std::env::var_os("DISPLAY").is_none();
+    if !need_wayland && !need_display {
+        return;
+    }
+    let Some(instance) = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE") else { return };
+    let query = |name: &str| -> Option<String> {
+        let script = format!("return os.getenv({name:?})");
+        let output = std::process::Command::new("hyprctl")
+            .args(["-i", &instance.to_string_lossy(), "repl", &script])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let value = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        (!value.is_empty()).then_some(value)
+    };
+    if need_wayland && let Some(value) = query("WAYLAND_DISPLAY") {
+        command.env("WAYLAND_DISPLAY", value);
+    }
+    if need_display && let Some(value) = query("DISPLAY") {
+        command.env("DISPLAY", value);
     }
 }
 
-#[cfg(test)]
-mod tests {
+ #[cfg(test)]
+ mod tests {
     use super::*;
 
     #[test]
