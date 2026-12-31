@@ -3429,6 +3429,8 @@ mod tests {
         let mut vt = Vt::new(20, 5);
         vt.write(b"\x1b]11;?\x1b\\");
         let reply = String::from_utf8_lossy(&vt.take_replies()).into_owned();
-        assert!(reply.contains("#1a1b26") || reply.contains("rgb:1a/1b/26"), "{reply:?}");
+        let bg = super::theme().bg;
+        let expected = format!("rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}", bg.0, bg.1, bg.2);
+        assert!(reply.contains(&expected), "{reply:?}");
     }
  }

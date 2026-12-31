@@ -375,6 +375,25 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "exec" if first == "wsl.exe" && a.get(1).map(from_host) == Some(json!(["--list", "--quiet"])) => {
                     Some(json!({"code":0,"stdout":"Ubuntu\nDebian\ndocker-desktop\n","stderr":""}))
                 }
+                // The revive panel asks its engine for the session list, saved
+                // reboot messages, and any update job while it renders.
+                "exec"
+                    if first == "node"
+                        && a.get(1)
+                            .map(from_host)
+                            .and_then(|v| v.get(0).cloned())
+                            == Some(json!("/fixture/app/mods/revive/revive.mjs")) =>
+                {
+                    let args = a.get(1).map(from_host).unwrap_or(Value::Null);
+                    let command = args.get(1).and_then(|v| v.as_str()).unwrap_or("");
+                    let stdout = match command {
+                        "list" => r#"{"entries":[],"setup":{}}"#,
+                        "messages" => r#"{"pre":"","post":"","postOn":false}"#,
+                        "update-status" => r#"{"status":"none"}"#,
+                        _ => "",
+                    };
+                    (!stdout.is_empty()).then(|| json!({"code":0,"stdout":stdout,"stderr":""}))
+                }
                 "exec"
                     if first == "git"
                         && [
