@@ -112,6 +112,9 @@ pub struct Frame {
     /// own): where input methods put their candidate window.
     pub cursor_cell: Option<(u16, u16)>,
     pub bg: Rgb,
+    /// Whether this frame's render-state update actually succeeded; a held
+    /// synchronized-output frame can otherwise be an older cached snapshot.
+    pub render_state_updated: bool,
 }
 
 /// Holds what the terminal's callbacks write into; boxed so its address is stable.
@@ -460,6 +463,7 @@ pub struct Vt {
     last_mouse_report: Vec<u8>,
     pub cols: u16,
     pub rows: u16,
+    pub revision: u64,
     theme: Theme,
     /// The built-in 256-color palette, which the theme's 16 colors override.
     base_palette: [GhosttyColorRgb; 256],
@@ -612,6 +616,20 @@ const SCROLLBACK_MAX_BYTES: usize = 10_000_000;
 /// Units per pixel for selection gestures (see `select`).
 const SUBPIXEL: f32 = 64.0;
 
+/// An owned Ghostty cell reference that survives output and scrollback pruning.
+pub struct TrackedCell(GhosttyTrackedGridRef);
+
+impl TrackedCell {
+    pub fn point(&self) -> Option<(u32, u16)> {
+        let mut p = GhosttyPointCoordinate::default();
+        (unsafe { ghostty_tracked_grid_ref_point(self.0, GHOSTTY_POINT_TAG_SCREEN, &mut p) } == GHOSTTY_SUCCESS)
+            .then_some((p.y, p.x))
+    }
+}
+
+impl Drop for TrackedCell {
+    fn drop(&mut self) { unsafe { ghostty_tracked_grid_ref_free(self.0) } }
+}
 impl Vt {
     pub fn new(cols: u16, rows: u16) -> Vt {
         unsafe {
@@ -685,6 +703,7 @@ impl Vt {
                 mouse_event,
                 cols,
                 rows,
+                revision: 0,
                 theme: theme(),
                 base_palette: colors.palette,
                 gesture,
@@ -967,6 +986,24 @@ impl Vt {
         }
     }
 
+    /// Compare selection geometry for profiling without formatting or retaining text.
+    /// An error is distinct from no selection, so it cannot become a false sample.
+    pub fn bench_selection_bounds(&self) -> Result<Option<((u16, u32), (u16, u32), bool)>, ()> {
+        unsafe {
+            let mut selection = GhosttySelection { size: std::mem::size_of::<GhosttySelection>(), ..Default::default() };
+            let result = ghostty_terminal_get(self.term, GHOSTTY_TERMINAL_DATA_SELECTION, &mut selection as *mut _ as *mut c_void);
+            if result == GHOSTTY_NO_VALUE { return Ok(None); }
+            if result != GHOSTTY_SUCCESS { return Err(()); }
+            let point = |grid_ref: &GhosttyGridRef| {
+                let mut point = GhosttyPointCoordinate::default();
+                (ghostty_terminal_point_from_grid_ref(self.term, grid_ref, GHOSTTY_POINT_TAG_SCREEN, &mut point) == GHOSTTY_SUCCESS)
+                    .then_some((point.x, point.y))
+                    .ok_or(())
+            };
+            Ok(Some((point(&selection.start)?, point(&selection.end)?, selection.rectangle)))
+        }
+    }
+
     /// The selected text, if anything is selected.
     pub fn selection_text(&self) -> Option<String> {
         unsafe {
@@ -996,6 +1033,117 @@ impl Vt {
         let mut p = GhosttyPoint { tag, ..Default::default() };
         p.value.coordinate = GhosttyPointCoordinate { x, y };
         (unsafe { ghostty_terminal_grid_ref(self.term, p, &mut r) } == GHOSTTY_SUCCESS).then_some(r)
+    }
+    pub fn move_tracked_cell(&self, cell: &TrackedCell, row: u32, col: u16) {
+        let mut point = GhosttyPoint { tag: GHOSTTY_POINT_TAG_SCREEN, ..Default::default() };
+        point.value.coordinate = GhosttyPointCoordinate { x: col, y: row };
+        unsafe { ghostty_tracked_grid_ref_set(cell.0, self.term, point) };
+    }
+
+    pub fn track_cell(&self, row: u32, col: u16) -> Option<TrackedCell> {
+        let mut p = GhosttyPoint { tag: GHOSTTY_POINT_TAG_SCREEN, ..Default::default() };
+        p.value.coordinate = GhosttyPointCoordinate { x: col, y: row };
+        let mut tracked = std::ptr::null_mut();
+        (unsafe { ghostty_terminal_grid_ref_track(self.term, p, &mut tracked) } == GHOSTTY_SUCCESS)
+            .then_some(TrackedCell(tracked))
+    }
+
+
+    /// Number of physical rows in the active screen, including scrollback.
+    pub fn history_rows(&self) -> u32 {
+        let mut low = 0u32;
+        let mut high = 1u32;
+        while self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, 0, high).is_some() {
+            low = high;
+            high = high.saturating_mul(2);
+            if high == low { return high; }
+        }
+        while low + 1 < high {
+            let mid = low + (high - low) / 2;
+            if self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, 0, mid).is_some() { low = mid; } else { high = mid; }
+        }
+        low + 1
+    }
+
+    pub fn viewport_top(&self) -> u32 {
+        let Some(r) = self.grid_ref(GHOSTTY_POINT_TAG_VIEWPORT, 0, 0) else { return 0 };
+        let mut p = GhosttyPointCoordinate::default();
+        if unsafe { ghostty_terminal_point_from_grid_ref(self.term, &r, GHOSTTY_POINT_TAG_SCREEN, &mut p) } == GHOSTTY_SUCCESS { p.y } else { 0 }
+    }
+
+    /// Profiling needs to distinguish an unavailable coordinate from row zero.
+    pub fn bench_viewport_top(&self) -> Option<u32> {
+        let r = self.grid_ref(GHOSTTY_POINT_TAG_VIEWPORT, 0, 0)?;
+        let mut p = GhosttyPointCoordinate::default();
+        (unsafe { ghostty_terminal_point_from_grid_ref(self.term, &r, GHOSTTY_POINT_TAG_SCREEN, &mut p) } == GHOSTTY_SUCCESS).then_some(p.y)
+    }
+
+    /// Read one physical row, without retaining snapshots across terminal mutations.
+    pub fn history_row(&self, y: u32) -> Option<Vec<char>> {
+        let mut r = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, 0, y)?;
+        let mut row = Vec::with_capacity(self.cols as usize);
+        for x in 0..self.cols {
+            r.x = x;
+            let mut cp = [0u32; 16];
+            let mut len = 0;
+            unsafe { ghostty_grid_ref_graphemes(&r, cp.as_mut_ptr(), cp.len(), &mut len) };
+            row.push(cp.first().filter(|_| len > 0).and_then(|c| char::from_u32(*c)).unwrap_or(' '));
+        }
+        Some(row)
+    }
+
+    /// Unicode scalars with their cell columns, retaining combining marks and
+    /// omitting the spacer half of wide cells.
+    pub fn history_characters(&self, y: u32) -> Option<Vec<(char, u16)>> {
+        let mut r = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, 0, y)?;
+        let mut result = Vec::with_capacity(self.cols as usize);
+        for x in 0..self.cols {
+            r.x = x;
+            let mut cell: GhosttyCell = Default::default();
+            let mut wide = GHOSTTY_CELL_WIDE_NARROW;
+            unsafe {
+                ghostty_grid_ref_cell(&r, &mut cell);
+                ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &mut wide as *mut _ as *mut c_void);
+            }
+            if wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD { continue; }
+            let mut cp = [0u32; 16];
+            let mut len = 0;
+            unsafe { ghostty_grid_ref_graphemes(&r, cp.as_mut_ptr(), cp.len(), &mut len) };
+            if len == 0 { result.push((' ', x)); }
+            else { result.extend(cp[..len.min(cp.len())].iter().filter_map(|c| char::from_u32(*c)).map(|c| (c, x))); }
+        }
+        Some(result)
+    }
+
+    pub fn select_history(&mut self, start: (u32, u16), end: (u32, u16)) {
+        let Some(a) = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, start.1, start.0) else { return };
+        let Some(b) = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, end.1, end.0) else { return };
+        let selection = GhosttySelection { size: std::mem::size_of::<GhosttySelection>(), start: a, end: b, rectangle: false };
+        unsafe { ghostty_terminal_set(self.term, GHOSTTY_TERMINAL_OPT_SELECTION, &selection as *const _ as *const c_void) };
+    }
+
+    /// Format the entire active history without changing the user's selection.
+    pub fn scrollback_text(&self) -> String {
+        let rows = self.history_rows();
+        let Some(start) = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, 0, 0) else { return String::new() };
+        let Some(end) = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, self.cols.saturating_sub(1), rows.saturating_sub(1)) else { return String::new() };
+        let selection = GhosttySelection { size: std::mem::size_of::<GhosttySelection>(), start, end, rectangle: false };
+        unsafe {
+            let opts = GhosttyTerminalSelectionFormatOptions {
+                size: std::mem::size_of::<GhosttyTerminalSelectionFormatOptions>(),
+                emit: GHOSTTY_FORMATTER_FORMAT_PLAIN, unwrap: true, trim: true,
+                selection: &selection,
+                ..Default::default()
+            };
+            let mut ptr = std::ptr::null_mut();
+            let mut len = 0usize;
+            if ghostty_terminal_selection_format_alloc(self.term, std::ptr::null(), opts, &mut ptr, &mut len) != GHOSTTY_SUCCESS || ptr.is_null() {
+                return String::new();
+            }
+            let text = String::from_utf8_lossy(std::slice::from_raw_parts(ptr, len)).into_owned();
+            ghostty_free(std::ptr::null(), ptr, len);
+            text
+        }
     }
 
     /// The link at a viewport cell: a link the program marked (OSC 8), or a
@@ -1097,7 +1245,7 @@ impl Vt {
     }
 
     /// Whether the terminal wrapped screen row `y` onto the next.
-    fn wraps(&self, y: u32) -> bool {
+    pub fn wraps(&self, y: u32) -> bool {
         unsafe {
             let Some(r) = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, 0, y) else { return false };
             let mut line: GhosttyRow = Default::default();
@@ -1173,6 +1321,7 @@ impl Vt {
     }
 
     pub fn write(&mut self, bytes: &[u8]) {
+        self.revision = self.revision.wrapping_add(1);
         self.placements_cache.get_mut().take();
         self.win32.watch(bytes);
         unsafe { ghostty_terminal_vt_write(self.term, bytes.as_ptr(), bytes.len()) };
@@ -1311,9 +1460,8 @@ impl Vt {
                 self.shared.held_since = None;
             }
             let state = self.shared.state;
-            if self.shared.held_since.is_none() {
-                ghostty_render_state_update(state, self.term);
-            }
+            let render_state_updated = self.shared.held_since.is_none()
+                && ghostty_render_state_update(state, self.term) == GHOSTTY_SUCCESS;
 
             let mut colors = GhosttyRenderStateColors { size: std::mem::size_of::<GhosttyRenderStateColors>(), ..Default::default() };
             ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_COLORS, &mut colors as *mut _ as *mut c_void);
@@ -1380,7 +1528,7 @@ impl Vt {
             self.drawn = self.drawable();
             ghostty_render_state_clean(state);
             let cursor_cell = cur.viewport_has_value.then_some((cur.viewport_x, cur.viewport_y));
-            Frame { rows, all, cursor, cursor_cell, bg: bg_default }
+            Frame { rows, all, cursor, cursor_cell, bg: bg_default, render_state_updated }
         }
     }
 
@@ -1718,6 +1866,36 @@ mod tests {
         vt.select(Select::Press, 2, 0, 27.0, 5.0, 10.0, 60.0);
         vt.select(Select::Release, 2, 0, 27.0, 5.0, 10.0, 60.0);
         assert_eq!(vt.selection_text(), None);
+    }
+
+    #[test]
+    fn gesture_probe_observes_selection_geometry_without_text() {
+        let mut vt = Vt::new(20, 3);
+        vt.write(b"hello world");
+        assert_eq!(vt.bench_selection_bounds(), Ok(None));
+        vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Drag, 4, 0, 46.0, 5.0, 10.0, 60.0);
+        let selected = vt.bench_selection_bounds().unwrap();
+        assert!(selected.is_some());
+        vt.select(Select::Drag, 4, 0, 46.0, 5.0, 10.0, 60.0);
+        assert_eq!(vt.bench_selection_bounds(), Ok(selected));
+        vt.clear_selection();
+        assert_eq!(vt.bench_selection_bounds(), Ok(None));
+    }
+
+    #[test]
+    fn held_render_state_is_not_a_fresh_input_or_gesture_frame() {
+        let mut vt = Vt::new(20, 3);
+        vt.write(b"before");
+        assert!(vt.frame().render_state_updated);
+        vt.write(b"\x1b[?2026h\x1b[Hafter ");
+        let held = vt.frame();
+        assert!(!held.render_state_updated);
+        assert!(held.rows[0].iter().map(|cell| cell.text.as_str()).collect::<String>().starts_with("before"));
+        vt.write(b"\x1b[?2026l");
+        let released = vt.frame();
+        assert!(released.render_state_updated);
+        assert!(released.rows[0].iter().map(|cell| cell.text.as_str()).collect::<String>().starts_with("after"));
     }
 
     #[test]

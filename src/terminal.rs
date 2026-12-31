@@ -16,6 +16,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[path = "copy_mode.rs"]
+mod copy_mode;
+use copy_mode::CopyMode;
+
 fn pad() -> (f32, f32) {
     let p = crate::settings::get().terminal_padding;
     let zoom = crate::settings::zoom();
@@ -34,6 +38,8 @@ enum LinkTarget {
 
 pub enum TerminalEvent {
     Peek(String),
+    /// A mouse selection was copied.
+    Copied,
     TitleChanged,
     /// The program ended.
     Ended,
@@ -73,6 +79,23 @@ struct Grid {
     painted: Vec<(Rc<Vec<vt::Cell>>, Vec<RowOp>, Option<usize>)>,
     /// Font size, cell size, font, loaded fonts and ligature setting used to draw.
     painted_with: (u32, Size<Pixels>, String, u64, bool),
+    copy_cursor: Option<(u16, u32)>,
+    copy_matches: Vec<(u32, u16, u32, u16)>,
+    bench_waiting_data: std::collections::VecDeque<crate::bench::InputTrace>,
+    bench_waiting_paint: std::collections::VecDeque<crate::bench::InputTrace>,
+    /// Changes when this terminal loses focus, including during async paste.
+    bench_focus_epoch: u64,
+    // Pointer samples belong to this terminal, independently of keyboard focus.
+    bench_gesture_version: u64,
+    bench_waiting_gestures: std::collections::VecDeque<crate::bench::GestureTrace>,
+    bench_scroll_waiting_data: std::collections::VecDeque<crate::bench::InputTrace>,
+    bench_scroll_waiting_paint: std::collections::VecDeque<crate::bench::InputTrace>,
+}
+
+impl Drop for Grid {
+    fn drop(&mut self) {
+        self.end_bench_view_tracking();
+    }
 }
 
 pub struct TerminalView {
@@ -100,7 +123,13 @@ pub struct TerminalView {
     typed_at: Cell<Option<Instant>>,
     /// Scrolled this gesture, in lines, toward the next whole one.
     scrolled: Point<f32>,
+    copy_mode: Option<CopyMode>,
+    copy_search_task: Option<Task<()>>,
+    copy_search_running: bool,
     _reader: Option<Task<()>>,
+    bench_view_id: Option<u64>,
+    bench_label_pending: Option<Arc<serde_json::Value>>,
+    _bench_focus_out: Option<Subscription>,
 }
 
 thread_local! {
@@ -146,6 +175,40 @@ impl Grid {
             self.core.facts(chan, &facts);
         }
     }
+
+    fn end_bench_focus_tracking(&mut self) {
+        self.bench_focus_epoch = self.bench_focus_epoch.wrapping_add(1);
+        crate::bench::end_inputs_on_focus_change(&mut self.bench_waiting_data, &mut self.bench_waiting_paint);
+    }
+
+    fn end_bench_view_tracking(&mut self) {
+        crate::bench::end_inputs_on_view_drop(&mut self.bench_waiting_data, &mut self.bench_waiting_paint);
+        crate::bench::end_gestures_on_view_drop(&mut self.bench_waiting_gestures);
+        crate::bench::end_inputs_on_view_drop(&mut self.bench_scroll_waiting_data, &mut self.bench_scroll_waiting_paint);
+    }
+
+    fn cancel_bench_tracking(&mut self) {
+        crate::bench::cancel_inputs(&mut self.bench_waiting_data, &mut self.bench_waiting_paint);
+        crate::bench::cancel_inputs(&mut self.bench_scroll_waiting_data, &mut self.bench_scroll_waiting_paint);
+        crate::bench::cancel_gestures(&mut self.bench_waiting_gestures);
+    }
+
+    fn bench_gesture_updated(&mut self, trace: Option<crate::bench::Trace>) {
+        if trace.is_some() {
+            self.bench_gesture_version = self.bench_gesture_version.saturating_add(1);
+            crate::bench::gesture_state_updated(&mut self.bench_waiting_gestures, trace, self.bench_gesture_version);
+        }
+    }
+
+    fn send_scroll(&mut self, bytes: &[u8], trace: Option<crate::bench::Trace>) {
+        if let Some(ch) = self.channel && !bytes.is_empty() {
+            if let Some(input) = self.core.input(ch, bytes, trace) {
+                crate::bench::input_enqueued(&mut self.bench_scroll_waiting_data, input);
+            }
+        } else {
+            crate::bench::input_not_enqueued(trace);
+        }
+    }
 }
 
 /// A cell in device pixels.
@@ -173,7 +236,12 @@ fn track_mouse_button(buttons: &mut Vec<MouseButton>, action: GhosttyMouseAction
 impl TerminalView {
     /// Attaches at `size` (cols, rows): the terminal's current size, so attaching
     /// a hidden terminal doesn't resize its program.
-    pub fn attach(core: Arc<Core>, address: String, size_hint: (u16, u16), cx: &mut Context<Self>) -> Self {
+    pub fn attach(core: Arc<Core>, address: String, size_hint: (u16, u16), window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let bench_view_id = crate::bench::events_enabled().then(|| cx.entity_id().as_u64());
+        let bench_label_pending = bench_view_id.and_then(|id| {
+            let label = Arc::new(json!({ "label": &address }));
+            (!crate::bench::terminal_label(id, label.clone())).then_some(label)
+        });
         let mut view = TerminalView {
             address: address.clone(),
             title: address.clone(),
@@ -202,16 +270,51 @@ impl TerminalView {
                 cursor_at: None,
                 painted: Vec::new(),
                 painted_with: (0, Size::default(), String::new(), 0, false),
+                copy_cursor: None,
+                copy_matches: Vec::new(),
+                bench_waiting_data: std::collections::VecDeque::new(),
+                bench_waiting_paint: std::collections::VecDeque::new(),
+                bench_focus_epoch: 0,
+                bench_gesture_version: 0,
+                bench_waiting_gestures: std::collections::VecDeque::new(),
+                bench_scroll_waiting_data: std::collections::VecDeque::new(),
+                bench_scroll_waiting_paint: std::collections::VecDeque::new(),
             })),
             focus: cx.focus_handle(),
             was_focused: false,
             shown_in: Cell::new(0),
             typed_at: Cell::new(None),
             scrolled: point(0.0, 0.0),
+            copy_mode: None,
+            copy_search_task: None,
+            copy_search_running: false,
             _reader: None,
+            bench_view_id,
+            bench_label_pending,
+            _bench_focus_out: None,
         };
+        if bench_view_id.is_some() {
+            let grid = Rc::downgrade(&view.grid);
+            view._bench_focus_out = Some(window.on_focus_out(&view.focus, cx, move |_, _, _| {
+                if let Some(grid) = grid.upgrade() {
+                    grid.borrow_mut().end_bench_focus_tracking();
+                }
+            }));
+        }
         view.connect(core, false, cx);
         view
+    }
+
+    fn bench_terminal_view_id(view_id: Option<u64>, pending: &mut Option<Arc<serde_json::Value>>) -> Option<u64> {
+        let id = view_id?;
+        if let Some(label) = pending.as_ref() {
+            if !crate::bench::terminal_label(id, label.clone()) {
+                crate::bench::unlabeled_terminal_sample_dropped();
+                return None;
+            }
+            *pending = None;
+        }
+        Some(id)
     }
 
     /// Attaches to the same terminal on a (new) core connection.
@@ -246,6 +349,7 @@ impl TerminalView {
             let facts = display_update(&mut g.told_display, &vt::theme(), cell).unwrap();
             g.core = core.clone();
             g.channel = None;
+            g.cancel_bench_tracking();
             (cols, rows, facts)
         };
         let address = self.address.clone();
@@ -351,9 +455,29 @@ impl TerminalView {
             let mut g = self.grid.borrow_mut();
             for item in batch {
                 match item {
-                    Stream::Data(bytes) => {
+                    Stream::Data { bytes, received_at } => {
+                        if !bytes.is_empty() {
+                            let Grid { bench_waiting_data, bench_waiting_paint, .. } = &mut *g;
+                            crate::bench::input_data(bench_waiting_data, bench_waiting_paint, received_at);
+                            let Grid { bench_scroll_waiting_data, bench_scroll_waiting_paint, .. } = &mut *g;
+                            crate::bench::input_data(bench_scroll_waiting_data, bench_scroll_waiting_paint, received_at);
+                        }
                         g.vt.allow_clipboard_write(crate::settings::get().clipboard_write);
+                        let view_id = Self::bench_terminal_view_id(self.bench_view_id, &mut self.bench_label_pending);
+                        let vt_started = view_id.map(|_| Instant::now());
                         g.vt.write(&bytes);
+                        if let (Some(id), Some(started)) = (view_id, vt_started) {
+                            crate::bench::terminal_vt_apply(id, started, Instant::now());
+                        }
+                        if let Some(mode) = self.copy_mode.as_mut() {
+                            let cursor = mode.output_changed(&mut g.vt);
+                            g.copy_cursor = cursor;
+                            g.copy_matches.clear();
+                            if g.copy_cursor.is_none() {
+                                self.copy_mode = None;
+                                g.vt.clear_selection();
+                            }
+                        }
                         let [clipboard, primary] = g.vt.take_clipboard();
                         if let Some(text) = clipboard {
                             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -368,16 +492,18 @@ impl TerminalView {
                             g.core.credit(ch, bytes.len());
                             // What the core leaves to viewers (e.g. kitty graphics replies).
                             let replies = g.vt.take_replies();
-                            g.core.input(ch, &replies);
+                            let _ = g.core.input(ch, &replies, None);
                         }
                     }
                     Stream::Closed(why) => {
                         open = false;
                         g.channel = None;
+                        g.cancel_bench_tracking();
                         self.ended = Some(why.get("reason").and_then(|r| r.as_str()).unwrap_or("ended").to_owned());
                     }
                     Stream::Lost => {
                         g.channel = None;
+                        g.cancel_bench_tracking();
                         self.lost = true;
                         cx.notify();
                         return false;
@@ -386,6 +512,7 @@ impl TerminalView {
             }
             g.vt.take_title()
         };
+        self.start_copy_search_task(cx);
         if let Some(title) = title {
             let title = if title.is_empty() { self.address.clone() } else { title };
             self.set_title(&title, cx);
@@ -434,31 +561,49 @@ impl TerminalView {
     }
 
     fn send(&self, bytes: &[u8]) {
+        self.send_traced(bytes, None);
+    }
+
+    fn send_traced(&self, bytes: &[u8], trace: Option<crate::bench::Trace>) {
         self.typed_at.set(Some(Instant::now()));
         let mut g = self.grid.borrow_mut();
         if let Some(ch) = g.channel
             && !bytes.is_empty()
         {
             g.vt.scroll_to_bottom();
-            g.core.input(ch, bytes);
+            if let Some(input) = g.core.input(ch, bytes, trace) {
+                crate::bench::input_enqueued(&mut g.bench_waiting_data, input);
+            }
+        } else {
+            crate::bench::input_not_enqueued(trace);
         }
+    }
+
+    fn send_paste_traced(&self, bytes: &[u8], trace: Option<crate::bench::Trace>, focus_epoch: Option<u64>) {
+        let focus_changed = focus_epoch.is_some_and(|epoch| epoch != self.grid.borrow().bench_focus_epoch);
+        let trace = crate::bench::paste_trace_after_focus(trace, focus_changed);
+        self.send_traced(bytes, trace);
     }
 
     /// Files dropped on the terminal: their paths typed in, quoted, as a paste
     /// (agents read a dropped image that way). A terminal on another machine
     /// gets each file copied there first (`hc put`), and its path there.
     fn dropped(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        self.dropped_traced(paths, None, None, cx);
+    }
+
+    fn dropped_traced(&mut self, paths: Vec<std::path::PathBuf>, trace: Option<crate::bench::Trace>, focus_epoch: Option<u64>, cx: &mut Context<Self>) {
         if !self.address.contains('/') {
             let text = quote_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()));
             let bytes = self.grid.borrow().vt.paste_bytes(&text);
-            return self.send(&bytes);
+            return self.send_paste_traced(&bytes, trace, focus_epoch);
         }
-        self.put_there(paths, false, cx);
+        self.put_there(paths, false, trace, focus_epoch, cx);
     }
 
     /// Copies files to this terminal's machine (`hc put`) and pastes their
     /// paths there; `copies`: the local files were only for sending.
-    fn put_there(&self, paths: Vec<std::path::PathBuf>, copies: bool, cx: &mut Context<Self>) {
+    fn put_there(&self, paths: Vec<std::path::PathBuf>, copies: bool, trace: Option<crate::bench::Trace>, focus_epoch: Option<u64>, cx: &mut Context<Self>) {
         let addr = self.address.clone();
         cx.spawn(async move |this, cx| {
             let there = cx
@@ -479,10 +624,14 @@ impl TerminalView {
                 })
                 .await;
             if !there.is_empty() {
-                let _ = this.update(cx, |this, _| {
+                if this.update(cx, |this, _| {
                     let bytes = this.grid.borrow().vt.paste_bytes(&quote_paths(there));
-                    this.send(&bytes);
-                });
+                    this.send_paste_traced(&bytes, trace, focus_epoch);
+                }).is_err() {
+                    crate::bench::input_not_enqueued(trace);
+                }
+            } else {
+                crate::bench::input_not_enqueued(trace);
             }
         })
         .detach();
@@ -491,44 +640,60 @@ impl TerminalView {
     /// Text as a paste; copied files (Finder, a clipboard manager's image) as
     /// if dropped; an image alone (a screenshot) as Ctrl+V pastes it.
     pub fn paste(&mut self, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else { return };
+        let view_id = Self::bench_terminal_view_id(self.bench_view_id, &mut self.bench_label_pending);
+        let focus_epoch = view_id.map(|_| self.grid.borrow().bench_focus_epoch);
+        let trace = crate::bench::terminal_paste_dispatch(view_id);
+        let Some(item) = cx.read_from_clipboard() else {
+            crate::bench::input_not_enqueued(trace);
+            return;
+        };
         if let Some(paths) = copied_files(&item) {
-            self.dropped(paths, cx);
+            self.dropped_traced(paths, trace, focus_epoch, cx);
         } else if let Some(text) = item.text() {
             let bytes = self.grid.borrow().vt.paste_bytes(&text);
-            self.send(&bytes);
+            self.send_paste_traced(&bytes, trace, focus_epoch);
         } else if item.entries().iter().any(|e| matches!(e, ClipboardEntry::Image(_))) {
-            self.paste_image(cx);
+            self.paste_image_traced(trace, focus_epoch, cx);
+        } else {
+            crate::bench::input_not_enqueued(trace);
         }
     }
 
     /// Ctrl+V: a remote image, clipboard text on Windows, or the key itself.
     pub fn paste_image(&mut self, cx: &mut Context<Self>) {
-        if self.send_image(cx) {
+        let view_id = Self::bench_terminal_view_id(self.bench_view_id, &mut self.bench_label_pending);
+        let focus_epoch = view_id.map(|_| self.grid.borrow().bench_focus_epoch);
+        let trace = crate::bench::terminal_paste_dispatch(view_id);
+        self.paste_image_traced(trace, focus_epoch, cx);
+    }
+
+    fn paste_image_traced(&mut self, trace: Option<crate::bench::Trace>, focus_epoch: Option<u64>, cx: &mut Context<Self>) {
+        if self.send_image(trace, focus_epoch, cx) {
             return;
         }
         let text = if cfg!(windows) { cx.read_from_clipboard().and_then(|c| c.text()) } else { None };
         let bytes = paste_image_fallback(&mut self.grid.borrow_mut().vt, text.as_deref());
         if let Some(bytes) = bytes {
-            self.send(&bytes);
+            self.send_paste_traced(&bytes, trace, focus_epoch);
+        } else {
+            crate::bench::input_not_enqueued(trace);
         }
     }
 
     /// An agent on another machine reads that machine's clipboard, so this
     /// one's image goes there as a file, and its path is pasted. A local
     /// program reads the clipboard itself: nothing to do.
-    fn send_image(&self, cx: &mut Context<Self>) -> bool {
+    fn send_image(&self, trace: Option<crate::bench::Trace>, focus_epoch: Option<u64>, cx: &mut Context<Self>) -> bool {
         if !self.address.contains('/') {
             return false;
         }
         let Some(path) = cx.read_from_clipboard().and_then(|item| image_file(&item)) else { return false };
-        self.put_there(vec![path], true, cx);
+        self.put_there(vec![path], true, trace, focus_epoch, cx);
         true
     }
 
     /// Copies the selection to the clipboard (and the primary selection on Linux).
-    /// Returns whether anything was copied. Does not clear the selection: mouse
-    /// copy-on-select uses this and keeps the highlight.
+    /// Returns whether anything was copied, without clearing the selection.
     pub fn copy(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(text) = self.grid.borrow().vt.selection_text() else {
             return false;
@@ -544,35 +709,65 @@ impl TerminalView {
         cx.notify();
     }
 
+
+    /// Relay a repeated legacy prefix using the terminal's current keyboard mode.
+    pub fn send_legacy_prefix(&mut self, key: &Keystroke) -> bool {
+        let bytes = legacy_prefix_bytes(&mut self.grid.borrow_mut().vt, key);
+        if let Some(bytes) = bytes {
+            self.send(&bytes);
+            true
+        } else {
+            false
+        }
+    }
+
     fn key_down(&mut self, ev: &KeyDownEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        let view_id = Self::bench_terminal_view_id(self.bench_view_id, &mut self.bench_label_pending);
+        let trace = crate::bench::terminal_key_dispatch(view_id, &ev.keystroke);
         let k = &ev.keystroke;
+        if self.copy_mode.is_some() {
+            self.copy_key(k, cx);
+            crate::bench::input_not_enqueued(trace);
+            cx.stop_propagation();
+            return;
+        }
+        if (k.modifiers.control || k.modifiers.platform) && k.key == "c" && self.copy(cx) {
+            cx.emit(TerminalEvent::Copied);
+            crate::bench::input_not_enqueued(trace);
+            cx.stop_propagation();
+            return;
+        }
         // Typing clears a selection, as in Herdr.
         if !k.key.starts_with("shift") && !k.key.starts_with("control") && !k.key.starts_with("alt") {
             self.grid.borrow_mut().vt.clear_selection();
         }
         let bytes = key_bytes(&mut self.grid.borrow_mut().vt, ev);
         if let Some(bytes) = bytes {
-            self.send(&bytes);
+            self.send_traced(&bytes, trace);
             cx.stop_propagation();
+        } else {
+            crate::bench::input_not_enqueued(trace);
         }
     }
 
     fn scroll(&mut self, ev: &ScrollWheelEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        let view_id = Self::bench_terminal_view_id(self.bench_view_id, &mut self.bench_label_pending);
+        let trace = crate::bench::terminal_gesture_dispatch(view_id, "scroll");
         cx.stop_propagation();
         let mut g = self.grid.borrow_mut();
         let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows);
         let n = steps.y.unsigned_abs() as usize;
         if steps.x == 0 && n == 0 {
+            crate::bench::gesture_noop(trace);
             return;
         }
         let up = steps.y > 0;
         if g.vt.mouse_tracking() {
             let ((x, y), size) = mouse_at(&g, ev.position);
             let out = scroll_mouse_bytes(&mut g.vt, steps, x, y, size);
-            if let Some(ch) = g.channel {
-                g.core.input(ch, &out);
-            }
+            g.send_scroll(&out, trace);
         } else if n == 0 {
+            crate::bench::gesture_noop(trace);
             return;
         } else if g.vt.alt_screen() {
             let key = if up { GHOSTTY_KEY_ARROW_UP } else { GHOSTTY_KEY_ARROW_DOWN };
@@ -580,11 +775,17 @@ impl TerminalView {
             for _ in 0..n {
                 out.extend(g.vt.encode_key(key, 0, 0, None, None));
             }
-            if let Some(ch) = g.channel {
-                g.core.input(ch, &out);
-            }
+            g.send_scroll(&out, trace);
         } else {
+            let before = trace.map(|_| g.vt.bench_viewport_top());
             g.vt.scroll_viewport(if up { -(n as isize) } else { n as isize });
+            if let Some(before) = before {
+                match (before, g.vt.bench_viewport_top()) {
+                    (Some(before), Some(after)) if before != after => g.bench_gesture_updated(trace),
+                    (Some(_), Some(_)) => crate::bench::gesture_noop(trace),
+                    _ => crate::bench::gesture_state_unknown(trace),
+                }
+            }
         }
         cx.notify();
     }
@@ -614,7 +815,7 @@ impl TerminalView {
         let any = !g.buttons_down.is_empty();
         let bytes = g.vt.encode_mouse(action, b, 0, x, y, size, any);
         if let Some(ch) = g.channel {
-            g.core.input(ch, &bytes);
+            let _ = g.core.input(ch, &bytes, None);
         }
         true
     }
@@ -627,35 +828,18 @@ impl TerminalView {
     /// The link at a window position, and where it shows.
     fn link_at(&self, pos: Point<Pixels>) -> Option<(LinkTarget, vt::Spans)> {
         let g = self.grid.borrow();
+        if pos.x < g.origin.x || pos.y < g.origin.y {
+            return None;
+        }
         let (x, y) = local(&g, pos);
         let (col, row) = (x / f32::from(g.cell.width), y / f32::from(g.cell.height));
-        let mut target = None;
-        let hit = g.vt.link_at(col as u16, row as u16, |text, at, joined| {
-            // In lines joined back together only a file that exists proves the join right.
-            if let Some(range) = links::find(text, at)
-                && let Some(link) = links::resolve(&text[range.clone()], self.cwd.as_deref())
-                && (!joined || matches!(link, links::Target::File(_)))
-            {
-                target = Some(LinkTarget::External(link));
-                return Some(range);
-            }
-            if joined {
-                return None;
-            }
-            let range = links::word(text, at)?;
-            let address = crate::mods::terminal_address(&text[range.clone()], &self.address)?;
-            target = Some(LinkTarget::Terminal(address));
-            Some(range)
-        })?;
-        // OSC 8 links bypass text detection.
-        let target = target.or_else(|| links::resolve(&hit.target, self.cwd.as_deref()).map(LinkTarget::External))?;
-        Some((target, hit.spans))
+        terminal_link_at(&g.vt, col as u16, row as u16, self.cwd.as_deref(), &self.address)
     }
 
     fn start_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
         self.selecting = true;
         self.selection_pointer = pos;
-        self.select(Select::Press, pos, cx);
+        self.select(Select::Press, pos, true, cx);
         self.selection_scroll = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(50)).await;
@@ -671,7 +855,7 @@ impl TerminalView {
                     if lines != 0 {
                         g.vt.scroll_viewport(lines);
                         drop(g);
-                        this.select(Select::Drag, this.selection_pointer, cx);
+                        this.select(Select::Drag, this.selection_pointer, false, cx);
                     }
                     true
                 }).unwrap_or(false);
@@ -686,28 +870,100 @@ impl TerminalView {
         g.buttons_down.retain(|b| *b != MouseButton::Left);
         if let Some(pos) = pos {
             drop(g);
-            self.select(Select::Release, pos, cx);
+            self.select(Select::Release, pos, true, cx);
         } else {
-            g.vt.clear_selection();
+            crate::bench::end_gestures_on_selection_cancel(&mut g.bench_waiting_gestures);
+            mouse_selection_text(&mut g.vt, false);
             cx.notify();
         }
     }
 
     /// Selecting with the mouse (when the program doesn't take it).
-    fn select(&mut self, step: Select, pos: Point<Pixels>, cx: &mut Context<Self>) {
+    fn select(&mut self, step: Select, pos: Point<Pixels>, pointer_event: bool, cx: &mut Context<Self>) {
+        let trace = if pointer_event {
+            let view_id = Self::bench_terminal_view_id(self.bench_view_id, &mut self.bench_label_pending);
+            let kind = match step {
+                Select::Press => "selection_start",
+                Select::Drag => "selection_drag",
+                Select::Release => "selection_end",
+            };
+            crate::bench::terminal_gesture_dispatch(view_id, kind)
+        } else {
+            None
+        };
         let mut g = self.grid.borrow_mut();
+        let before = trace.map(|_| g.vt.bench_selection_bounds());
         let (x, y) = local(&g, pos);
         let (cw, ch) = (f32::from(g.cell.width), f32::from(g.cell.height));
         let (col, row) = ((x / cw) as u16, (y / ch) as u16);
         let height = ch * g.vt.rows as f32;
         g.vt.select(step, col, row, x, y, cw, height);
         drop(g);
-        if matches!(step, Select::Release) {
-            // Copy on select, as in Herdr.
-            self.copy(cx);
+        let text = if matches!(step, Select::Release) {
+            mouse_selection_text(&mut self.grid.borrow_mut().vt, true)
+        } else {
+            None
+        };
+        if let Some(before) = before {
+            let mut g = self.grid.borrow_mut();
+            match (before, g.vt.bench_selection_bounds()) {
+                (Ok(before), Ok(after)) if before != after => g.bench_gesture_updated(trace),
+                (Ok(_), Ok(_)) => crate::bench::gesture_noop(trace),
+                _ => crate::bench::gesture_state_unknown(trace),
+            }
+        }
+        if let Some(text) = text {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            #[cfg(target_os = "linux")]
+            cx.write_to_primary(ClipboardItem::new_string(text));
+            cx.emit(TerminalEvent::Copied);
         }
         cx.notify();
     }
+}
+
+impl Drop for TerminalView {
+    fn drop(&mut self) {
+        // The grid can outlive the view in a paint closure. If it is currently
+        // borrowed, Grid::drop ends the remaining samples at its final release.
+        if let Ok(mut grid) = self.grid.try_borrow_mut() {
+            grid.end_bench_view_tracking();
+        }
+    }
+}
+
+fn terminal_link_at(vt: &Vt, col: u16, row: u16, cwd: Option<&std::path::Path>, source: &str) -> Option<(LinkTarget, vt::Spans)> {
+    let mut target = None;
+    let hit = vt.link_at(col, row, |text, at, joined| {
+        // In lines joined back together only a file that exists proves the join right.
+        if let Some(range) = links::find(text, at)
+            && let Some(link) = links::resolve_from_terminal(&text[range.clone()], cwd, source)
+            && (!joined || matches!(link, links::Target::File(_)))
+        {
+            target = Some(LinkTarget::External(link));
+            return Some(range);
+        }
+        if joined {
+            return None;
+        }
+        let range = links::word(text, at)?;
+        let address = crate::mods::terminal_address(&text[range.clone()], source)?;
+        target = Some(LinkTarget::Terminal(address));
+        Some(range)
+    })?;
+    // OSC 8 links bypass text detection.
+    let target = target.or_else(|| links::resolve_from_terminal(&hit.target, cwd, source).map(LinkTarget::External))?;
+    Some((target, hit.spans))
+}
+
+/// A canceled gesture never copies. Successful mouse selections disappear after
+/// their text is captured; command copies retain their existing behavior.
+fn mouse_selection_text(vt: &mut Vt, completed: bool) -> Option<String> {
+    let text = completed.then(|| vt.selection_text()).flatten();
+    if !completed || text.is_some() {
+        vt.clear_selection();
+    }
+    text
 }
 
 fn selection_scroll_lines(y: f32, cell_height: f32, rows: u16) -> isize {
@@ -908,6 +1164,11 @@ fn paste_image_fallback(vt: &mut vt::Vt, text: Option<&str>) -> Option<Vec<u8>> 
     key_bytes(vt, &KeyDownEvent { keystroke, is_held: false, prefer_character_input: false })
 }
 
+fn legacy_prefix_bytes(vt: &mut Vt, key: &Keystroke) -> Option<Vec<u8>> {
+    let event = KeyDownEvent { keystroke: key.clone(), is_held: false, prefer_character_input: false };
+    key_bytes(vt, &event)
+}
+
 /// What a key press sends to the program: the key described to libghostty,
 /// which encodes it once, in the mode the program asked for (as Ghostty does).
 fn key_bytes(vt: &mut vt::Vt, ev: &KeyDownEvent) -> Option<Vec<u8>> {
@@ -1097,6 +1358,7 @@ enum RowOp {
 /// text in runs of one style (wide characters, sprites and icons on their own).
 fn row_ops(row: &[vt::Cell], cell: Size<Pixels>, cursor: Option<usize>, window: &mut Window) -> Vec<RowOp> {
     crate::bench::count(&crate::bench::ROWS);
+    let _timed = crate::bench::sample("terminal_row_build", true);
     let ligatures = crate::settings::get().font_ligatures;
     let mut ops = Vec::new();
     let mut x = 0;
@@ -1191,8 +1453,9 @@ fn row_ops(row: &[vt::Cell], cell: Size<Pixels>, cursor: Option<usize>, window: 
     ops
 }
 
-fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, window: &mut Window, cx: &mut App) {
+fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, window: &mut Window, cx: &mut App) -> (bool, Option<(u64, Option<u64>)>) {
     crate::bench::count(&crate::bench::GRID);
+    let _timed = crate::bench::sample("terminal_grid_cpu_paint", false);
     let mut g = grid.borrow_mut();
     let cell = g.cell;
     let (pad_x, pad_y) = pad();
@@ -1203,7 +1466,30 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
     let origin = bounds.origin + point(px(pad_x), px(pad_y + (spare / 2.0).floor()));
     let origin = point(snap(origin.x), snap(origin.y));
     g.origin = origin;
-    let frame = g.vt.frame();
+    let mut frame = g.vt.frame();
+    // Capture exactly the versions/forwarded-data already included in this
+    // refreshed frame. A synchronized-output hold can draw a cached frame.
+    let gesture_snapshot = (frame.render_state_updated && (!g.bench_waiting_gestures.is_empty() || !g.bench_scroll_waiting_paint.is_empty()))
+        .then(|| (g.bench_gesture_version, crate::bench::gesture_input_paint_boundary(&g.bench_scroll_waiting_paint)));
+    if let Some((x, row)) = g.copy_cursor {
+        let top = g.vt.viewport_top();
+        frame.cursor = row.checked_sub(top).filter(|y| *y < u32::from(g.vt.rows)).map(|y| vt::Cursor {
+            x, y: y as u16, shape: CursorShape::Block, color: vt::theme().cursor,
+        });
+    }
+    if !g.copy_matches.is_empty() {
+        let top = g.vt.viewport_top();
+        let color = vt::theme().selection_bg;
+        for &(first_row, first_col, last_row, last_col) in &g.copy_matches {
+            for row in first_row.max(top)..=last_row.min(top.saturating_add(frame.rows.len().saturating_sub(1) as u32)) {
+                let Some(cells) = frame.rows.get_mut((row - top) as usize) else { continue };
+                let start = if row == first_row { first_col as usize } else { 0 };
+                let end = if row == last_row { last_col as usize + 1 } else { cells.len() };
+                let end = end.min(cells.len());
+                for cell in &mut Rc::make_mut(cells)[start.min(end)..end] { cell.bg = Some(color); }
+            }
+        }
+    }
     let placements = g.vt.placements();
     let mut images: Vec<(bool, Bounds<Pixels>, Arc<RenderImage>)> = Vec::new();
     let mut keep = std::collections::HashSet::new();
@@ -1361,6 +1647,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
         let _ = line.paint(p, cell.height, TextAlign::Left, None, window, cx);
     }
     grid.borrow_mut().cursor_at = frame.cursor_cell.map(|(x, y)| Bounds::new(at(x as usize, y as usize), cell));
+    (frame.render_state_updated, gesture_snapshot)
 }
 
 /// OS text input (AltGr, Pinyin, Japanese, Korean, dead keys) types here.
@@ -1390,8 +1677,17 @@ impl EntityInputHandler for TerminalView {
     }
 
     fn replace_text_in_range(&mut self, _range: Option<std::ops::Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+        let view_id = Self::bench_terminal_view_id(self.bench_view_id, &mut self.bench_label_pending);
+        let trace = crate::bench::text_commit_dispatch(view_id);
         self.grid.borrow_mut().marked = None;
-        self.send(text.as_bytes());
+        if let Some(mode) = self.copy_mode.as_mut() {
+            if let Some(prompt) = mode.prompt.as_mut() {
+                prompt.insert(text);
+            }
+            crate::bench::input_not_enqueued(trace);
+        } else {
+            self.send_traced(text.as_bytes(), trace);
+        }
         cx.notify();
     }
 
@@ -1438,8 +1734,15 @@ impl Render for TerminalView {
         let grid = self.grid.clone();
         let grid_paint = self.grid.clone();
         let selection_view = cx.entity().downgrade();
+        let resize_view = cx.entity().downgrade();
+        let bench_input_enabled = self.bench_view_id.is_some();
         let (input_focus, input_view) = (self.focus.clone(), cx.entity());
         let ended = self.ended.clone().or_else(|| self.lost.then(|| "reconnecting to core…".to_owned()));
+        let copy_status = self.copy_mode.as_ref().map(|mode| {
+            mode.prompt.as_ref().map_or_else(|| "[copy mode]".to_owned(), |prompt| {
+                format!("{}{}│{}", if prompt.forward { "/" } else { "?" }, &prompt.text[..prompt.cursor], &prompt.text[prompt.cursor..])
+            })
+        });
 
         div()
             .id(SharedString::from(format!("term-{}", self.address)))
@@ -1452,7 +1755,11 @@ impl Render for TerminalView {
             .on_action(cx.listener(|this, a: &gpui_shell::action::ShellAction, _, cx| {
                 // `send:<text>` bindings from keys.json type into this terminal.
                 match a.id().strip_prefix("send:") {
-                    Some(text) => this.send(text.as_bytes()),
+                    Some(text) => {
+                        let view_id = Self::bench_terminal_view_id(this.bench_view_id, &mut this.bench_label_pending);
+                        let trace = crate::bench::terminal_action_dispatch(view_id);
+                        this.send_traced(text.as_bytes(), trace);
+                    }
                     None => cx.propagate(),
                 }
             }))
@@ -1477,6 +1784,7 @@ impl Render for TerminalView {
                         LinkTarget::External(target) => links::open(&target),
                         LinkTarget::Terminal(address) => cx.emit(TerminalEvent::Peek(address)),
                     }
+                    cx.stop_propagation();
                     return;
                 }
                 if !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
@@ -1510,7 +1818,7 @@ impl Render for TerminalView {
             }))
             .child(
                 canvas(
-                    move |bounds, window, _cx| {
+                    move |bounds, window, cx| {
                         let mut g = grid.borrow_mut();
                         g.cell = cell;
                         g.scale = window.scale_factor();
@@ -1520,6 +1828,7 @@ impl Render for TerminalView {
                         let (px_, py_) = pad();
                         let cols = ((f32::from(bounds.size.width) - 2.0 * px_) / f32::from(cell.width)).floor().max(2.0) as u16;
                         let rows = ((f32::from(bounds.size.height) - 2.0 * py_) / f32::from(cell.height)).floor().max(1.0) as u16;
+                        let geometry_changed = (cols, rows) != (g.vt.cols, g.vt.rows);
                         if (cols, rows) != (g.vt.cols, g.vt.rows) || dev != g.vt_cell {
                             g.vt.resize(cols, rows, dev.0, dev.1);
                             g.vt_cell = dev;
@@ -1527,12 +1836,26 @@ impl Render for TerminalView {
                                 g.core.resize(chan, cols, rows);
                                 // Mode 2048 programs wait for this report, not SIGWINCH.
                                 let replies = g.vt.take_replies();
-                                g.core.input(chan, &replies);
+                                let _ = g.core.input(chan, &replies, None);
                             }
+                        }
+                        drop(g);
+                        if geometry_changed {
+                            let _ = resize_view.update(cx, |this, cx| this.invalidate_copy_mode(cx));
                         }
                     },
                     move |bounds, _, window, cx| {
-                        paint_grid(bounds, &grid_paint, focused, window, cx);
+                        let (fresh, gesture_snapshot) = paint_grid(bounds, &grid_paint, focused, window, cx);
+                        if let Some((version, scroll_boundary)) = gesture_snapshot {
+                            let mut g = grid_paint.borrow_mut();
+                            crate::bench::gesture_painted(&mut g.bench_waiting_gestures, version);
+                            crate::bench::gesture_input_painted(&mut g.bench_scroll_waiting_paint, scroll_boundary);
+                        }
+                        // GPUI delivers focus-out after paint. Read current focus
+                        // here, not the earlier render snapshot, before completing.
+                        if fresh && bench_input_enabled && input_focus.is_focused(window) && window.is_window_active() {
+                            crate::bench::input_painted(&mut grid_paint.borrow_mut().bench_waiting_paint);
+                        }
                         let view = selection_view.clone();
                         window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture {
@@ -1543,10 +1866,10 @@ impl Render for TerminalView {
                                     if this.selecting {
                                         this.selection_pointer = ev.position;
                                         if ev.pressed_button == Some(MouseButton::Left) {
-                                            this.select(Select::Drag, ev.position, cx);
+                                            this.select(Select::Drag, ev.position, true, cx);
                                         } else {
                                             this.selection_scroll = None;
-                                            this.finish_selection(Some(ev.position), cx);
+                                            this.finish_selection(None, cx);
                                         }
                                     }
                                 });
@@ -1575,6 +1898,11 @@ impl Render for TerminalView {
                 )
                 .size_full(),
             )
+            .when_some(copy_status, |d, status| d.child(
+                div().absolute().bottom_2().left_2().px_2().py_1()
+                    .bg(crate::settings::color("raised"))
+                    .text_color(hsla(vt::theme().fg)).text_xs().child(status),
+            ))
             .when_some(ended, |d, why| {
                 d.child(
                     div()
@@ -1601,6 +1929,63 @@ impl Focusable for TerminalView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terminal_link_hit_resolves_plain_and_osc_urls_from_remote_panes() {
+        use super::*;
+        let mut vt = Vt::new(80, 3);
+        vt.write(b"go https://example.com/a?x=1&y=2\r\n\x1b]8;;https://herdr.dev/docs\x1b\\the docs\x1b]8;;\x1b\\");
+        assert_eq!(
+            terminal_link_at(&vt, 5, 0, None, "remote/t1").map(|(target, _)| target),
+            Some(LinkTarget::External(links::Target::Url("https://example.com/a?x=1&y=2".into())))
+        );
+        assert_eq!(
+            terminal_link_at(&vt, 2, 1, None, "remote/t1").map(|(target, _)| target),
+            Some(LinkTarget::External(links::Target::Url("https://herdr.dev/docs".into())))
+        );
+        assert_eq!(terminal_link_at(&vt, 40, 0, None, "remote/t1"), None);
+    }
+
+    #[test]
+    fn mouse_release_copies_nonempty_selection_and_cancel_does_not() {
+        use super::*;
+        let mut vt = Vt::new(20, 3);
+        vt.write(b"hello world");
+        vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Release, 0, 0, 2.0, 5.0, 10.0, 60.0);
+        assert_eq!(mouse_selection_text(&mut vt, true), None);
+        let mut vt = Vt::new(20, 3);
+        vt.write(b"hello world");
+
+        vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Drag, 4, 0, 46.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Release, 4, 0, 46.0, 5.0, 10.0, 60.0);
+        assert_eq!(mouse_selection_text(&mut vt, true).as_deref(), Some("hello"));
+        assert_eq!(vt.selection_text(), None);
+        let mut vt = Vt::new(20, 3);
+        vt.write(b"hello world");
+
+        vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Drag, 4, 0, 46.0, 5.0, 10.0, 60.0);
+        assert_eq!(vt.selection_text().as_deref(), Some("hello"));
+        assert_eq!(mouse_selection_text(&mut vt, false), None);
+        assert_eq!(vt.selection_text(), None);
+    }
+
+    #[test]
+    fn link_modifier_excludes_other_modifiers() {
+        use super::*;
+        let key = if cfg!(target_os = "macos") {
+            Modifiers { platform: true, ..Default::default() }
+        } else {
+            Modifiers { control: true, ..Default::default() }
+        };
+        assert!(link_mods(&key));
+        assert!(!link_mods(&Modifiers::default()));
+        assert!(!link_mods(&Modifiers { shift: true, ..key }));
+        assert!(!link_mods(&Modifiers { alt: true, ..key }));
+        assert!(!link_mods(&Modifiers { control: true, platform: true, ..Default::default() }));
+    }
+
     #[test]
     fn mouse_buttons_only_follow_the_pane_that_took_each_press() {
         use super::*;
@@ -2006,6 +2391,15 @@ mod tests {
             prefer_character_input: false,
         }
     }
+    #[test]
+    fn repeated_legacy_prefix_uses_live_ghostty_keyboard_mode() {
+        let mut vt = Vt::new(20, 3);
+        let key = Keystroke::parse("ctrl-space").unwrap();
+        assert_eq!(super::legacy_prefix_bytes(&mut vt, &key).as_deref(), Some(b"\0".as_slice()));
+        vt.write(b"\x1b[>1u");
+        assert_eq!(super::legacy_prefix_bytes(&mut vt, &key).as_deref(), Some(b"\x1b[32;5u".as_slice()));
+    }
+
 
     #[test]
     fn ctrl_v_clipboard_text_follows_platform_paste_convention() {
