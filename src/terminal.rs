@@ -215,6 +215,7 @@ pub struct TerminalView {
     link_generation: Arc<AtomicU64>,
     link_resolver: Option<Task<()>>,
     link_click_resolver: Option<Task<()>>,
+    image_preload_at: Option<std::time::Instant>,
     /// Right-clicks go to the program when it takes the mouse (Shift: the menu).
     pub right_click_to_program: bool,
     /// Files on their way to this terminal's machine for over a second: what
@@ -420,6 +421,7 @@ impl TerminalView {
             link_generation: Arc::new(AtomicU64::new(0)),
             link_resolver: None,
             link_click_resolver: None,
+            image_preload_at: None,
             right_click_to_program: false,
             sending: Vec::new(),
             grid: Rc::new(RefCell::new(Grid {
@@ -1528,23 +1530,44 @@ impl TerminalView {
     }
 
     fn open_remote_file_on(host: Option<String>, path: std::path::PathBuf) {
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("remote-file");
-        let temp = std::env::temp_dir().join(format!("sprig-{}-{name}", std::process::id()));
+        if let Some(cached) = image_cache_path(&path)
+            && cached.exists()
+        {
+            crate::window::show_image(cached);
+            return;
+        }
+        let hosts = host.into_iter().chain(["ash", "auri", "nix"].into_iter().map(str::to_owned)).collect::<Vec<_>>();
         std::thread::spawn(move || {
-            let Some(spelling) = path.to_str() else { return };
-            let hosts = host.into_iter().chain(["ash", "auri", "nix"].into_iter().map(str::to_owned)).collect::<Vec<_>>();
-            for host in hosts {
-                let output = std::process::Command::new("hc")
-                    .args(["exec", "--on", &host, "cat", spelling])
-                    .output();
-                if let Ok(output) = output
-                    && output.status.success()
-                    && !output.stdout.is_empty()
-                    && std::fs::write(&temp, &output.stdout).is_ok()
-                {
-                    crate::window::show_image(temp);
-                    return;
+            if let Some(cached) = fetch_image(&path, &hosts) {
+                crate::window::show_image(cached);
+            }
+        });
+    }
+
+    fn preload_images(&self) {
+        let host = self.address.split('/').next().filter(|h| !h.is_empty()).map(str::to_owned);
+        let cwd = self.cwd.clone();
+        let mut paths = Vec::new();
+        let g = self.grid.borrow();
+        for row in 0..g.vt.rows {
+            if let Some(cells) = g.vt.viewport_row(row) {
+                let text: String = cells.iter().map(|c| c.text.chars().next().unwrap_or(' ')).collect();
+                for token in text.split_whitespace() {
+                    if let Some(path) = links::remote_file_path(token.trim_matches(|c: char| c == '`' || c == '"' || c == '\''), cwd.as_deref())
+                        && is_image_path(&path)
+                        && !paths.contains(&path)
+                    {
+                        paths.push(path);
+                    }
                 }
+            }
+        }
+        drop(g);
+        if paths.is_empty() { return; }
+        let hosts = host.into_iter().chain(["ash", "auri", "nix"].into_iter().map(str::to_owned)).collect::<Vec<_>>();
+        std::thread::spawn(move || {
+            for path in paths {
+                let _ = fetch_image(&path, &hosts);
             }
         });
     }
@@ -1828,6 +1851,28 @@ fn is_temporary_screenshot(path: &Path) -> bool {
 }
 
 /// Whether these bytes are an image the pane can open.
+fn image_cache_path(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    let key = format!("{:x}", path.to_string_lossy().bytes().fold(0u64, |h, b| h.wrapping_mul(16777619) ^ b as u64));
+    Some(std::env::temp_dir().join(format!("sprig-img-{key}-{name}")))
+}
+
+fn fetch_image(path: &std::path::Path, hosts: &[String]) -> Option<std::path::PathBuf> {
+    let cached = image_cache_path(path)?;
+    if cached.exists() { return Some(cached); }
+    let spelling = path.to_str()?;
+    for host in hosts {
+        if let Ok(output) = std::process::Command::new("hc").args(["exec", "--on", host, "cat", spelling]).output()
+            && output.status.success()
+            && !output.stdout.is_empty()
+            && std::fs::write(&cached, &output.stdout).is_ok()
+        {
+            return Some(cached);
+        }
+    }
+    None
+}
+
 pub(crate) fn is_image_path(path: &std::path::Path) -> bool {
     matches!(path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
         Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"))
@@ -3414,6 +3459,11 @@ impl Render for TerminalView {
         }
         let show_fit = self.grid.borrow().show_fit();
         let cell = cell_size(window);
+        let due = self.image_preload_at.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(8));
+        if due && (self.was_focused || self.grid.borrow().hover.is_some()) {
+            self.image_preload_at = Some(std::time::Instant::now());
+            self.preload_images();
+        }
         let hover = self.grid.borrow().hover;
         let found = match hover.filter(|_| link_mods(&window.modifiers())) {
             Some(pos) => self.link_at(pos, cx),
