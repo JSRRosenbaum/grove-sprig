@@ -9,7 +9,7 @@ use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const HEADER: usize = 9;
 pub const DATA: u8 = 0;
@@ -20,7 +20,7 @@ pub const FOCUS: u8 = 4;
 pub const FACTS: u8 = 5;
 
 pub enum Stream {
-    Data(Vec<u8>),
+    Data { bytes: Vec<u8>, received_at: Option<Instant> },
     /// The core ended the stream; the payload says why (e.g. the program exited).
     Closed(Value),
     /// The connection to the core dropped. The program is most likely still
@@ -232,12 +232,17 @@ pub fn check(hello: &Value) -> Result<(), Mismatch> {
     let missing: Vec<String> = USES.iter().filter(|m| !methods.contains(m)).map(|m| m.to_string()).collect();
     if missing.is_empty() { Ok(()) } else { Err(Mismatch::Missing(missing)) }
 }
+struct WriterFrame {
+    bytes: Vec<u8>,
+    input: Option<crate::bench::InputTrace>,
+}
+
 
 pub struct Core {
     /// What the core said when we connected (generation, version, methods).
     pub hello: Value,
     /// Frames for the writer thread: a core that stops reading never blocks the caller (the UI).
-    writer: mpsc::Sender<Vec<u8>>,
+    writer: mpsc::Sender<WriterFrame>,
     routes: Arc<Mutex<Routes>>,
     next_id: AtomicU64,
     child: Mutex<Child>,
@@ -290,10 +295,16 @@ impl Core {
             bail!("core refused hello: {err}");
         }
 
-        let (writer, frames) = mpsc::channel::<Vec<u8>>();
+        let (writer, frames) = mpsc::channel::<WriterFrame>();
         std::thread::Builder::new().name("hc-writer".into()).spawn(move || {
             while let Ok(frame) = frames.recv() {
-                if stdin.write_all(&frame).is_err() {
+                let started = frame.input.map(|_| Instant::now());
+                let result = stdin.write_all(&frame.bytes);
+                let ended = started.map(|_| Instant::now());
+                if let (Some(input), Some(started), Some(ended)) = (frame.input, started, ended) {
+                    crate::bench::input_pipe_written(input, started, ended, result.is_ok());
+                }
+                if result.is_err() {
                     break;
                 }
             }
@@ -312,6 +323,8 @@ impl Core {
         std::thread::Builder::new().name("hc-reader".into()).spawn(move || {
             let _lost_tx = lost_tx;
             while let Some((channel, kind, payload)) = read_frame(&mut reader) {
+                // Receipt means a fully assembled local frame, before routing.
+                let received_at = (kind == DATA && crate::bench::events_enabled()).then(Instant::now);
                 let mut r = routes.lock().unwrap();
                 if channel == 0 {
                     let Ok(msg) = serde_json::from_slice::<Value>(&payload) else { continue };
@@ -325,7 +338,7 @@ impl Core {
                     continue;
                 }
                 let item = match kind {
-                    DATA => Stream::Data(payload),
+                    DATA => Stream::Data { bytes: payload, received_at },
                     CLOSE => Stream::Closed(serde_json::from_slice(&payload).unwrap_or(Value::Null)),
                     _ => continue,
                 };
@@ -359,7 +372,7 @@ impl Core {
     }
 
     pub fn send(&self, channel: u32, kind: u8, payload: &[u8]) {
-        let _ = self.writer.send(encode(channel, kind, payload));
+        let _ = self.writer.send(WriterFrame { bytes: encode(channel, kind, payload), input: None });
     }
 
     pub fn call(&self, method: &str, params: Value) -> Result<Value> {
@@ -426,10 +439,13 @@ impl Core {
         Ok(Attached { channel, stream: rx, terminal: result["terminal"].clone() })
     }
 
-    pub fn input(&self, channel: u32, bytes: &[u8]) {
-        if !bytes.is_empty() {
-            self.send(channel, DATA, bytes);
-        }
+    pub fn input(&self, channel: u32, bytes: &[u8], trace: Option<crate::bench::Trace>) -> Option<crate::bench::InputTrace> {
+        if bytes.is_empty() { return None; }
+        let frame = encode(channel, DATA, bytes);
+        // The writer can run before send returns, so share this attempt-start instant.
+        let input = trace.map(crate::bench::input_enqueue_attempt);
+        let _ = self.writer.send(WriterFrame { bytes: frame, input });
+        input
     }
 
     pub fn credit(&self, channel: u32, n: usize) {
