@@ -33,8 +33,10 @@ serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 fancy-regex = "0.19"
+regex = "1"
 notify = "7"
 sha2 = "0.10"
+unicode-segmentation = "1"
 
 [[test]]
 name = "shot_pixels"
@@ -98,6 +100,12 @@ quickjs-jit-runtime = { path = "vendor/quickjs-jit-runtime" }
 # code only; the app itself is still stripped.
 [profile.release.build-override]
 strip = "none"
+
+# Release-equivalent code generation with symbols for CPU/ETW profiling.
+[profile.profiling]
+inherits = "release"
+debug = 2
+strip = false
 
 [profile.dev.package."*"]
 opt-level = 2
