@@ -300,6 +300,14 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
         }
         let _ = std::fs::write(&tui_marker, "tui-layout-keys\n");
     }
+    let terminal_marker = keys_path.parent().unwrap_or_else(|| std::path::Path::new(".")).join(TERMINAL_KEYS_MARKER);
+    if !terminal_marker.exists() {
+        if let Some(merged) = merge_missing_section(&text, DEFAULTS, "terminal")? {
+            std::fs::write(&keys_path, &merged).map_err(|e| e.to_string())?;
+            text = merged;
+        }
+        let _ = std::fs::write(&terminal_marker, "terminal-clipboard-keys\n");
+    }
     let metadata = crate::mods::app_dir().join("legacy-keys.json");
     if !metadata.exists() {
         let bindings = parse_scoped(&text, None, cx)?;
@@ -322,6 +330,7 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
 }
 
 const TUI_KEYS_MARKER: &str = ".tui-layout-keys-20261230";
+const TERMINAL_KEYS_MARKER: &str = ".terminal-clipboard-keys-20261231";
 
 /// Merge bindings from one shipped section into a personal key file without
 /// replacing any binding the person already has.
@@ -710,6 +719,11 @@ mod tests {
         assert_eq!(value["layout:tui"]["f6"], "app.settings");
         assert_eq!(value["global"]["f6"], "app.settings");
         assert_eq!(super::merge_missing_section(defaults, defaults, "layout:tui").unwrap(), None);
+        let terminal_defaults = r#"{"terminal":{"ctrl-shift-c":"terminal.copy","ctrl-shift-v":"terminal.paste"}}"#;
+        let terminal = super::merge_missing_section(r#"{"terminal":{"ctrl-shift-c":"app.help"}}"#, terminal_defaults, "terminal").unwrap().unwrap();
+        let value: serde_json::Value = serde_json::from_str(&terminal).unwrap();
+        assert_eq!(value["terminal"]["ctrl-shift-c"], "app.help");
+        assert_eq!(value["terminal"]["ctrl-shift-v"], "terminal.paste");
     }
 
     #[test]
@@ -840,6 +854,8 @@ mod tests {
         assert!(defaults.contains("\"ctrl-space shift-s\": \"app.settings\""));
         assert!(defaults.contains("\"ctrl-space /\": \"mod.open:rowan-archive\""));
         assert!(defaults.contains("\"ctrl-space i\": \"pane.copy_ref\""));
+        assert!(defaults.contains("\"ctrl-shift-c\": \"terminal.copy\""));
+        assert!(defaults.contains("\"ctrl-shift-v\": \"terminal.paste\""));
         assert!(!defaults.contains("\"ctrl-shift-a\""));
     }
 

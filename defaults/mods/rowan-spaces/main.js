@@ -16,6 +16,32 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 const PLACEHOLDER_TITLES = new Set(["", "tmp", "temp", "home", "~", "/", "workspace", "untitled", "new space", "scratch", "scratchpad"]);
 const TERMINAL_LIKE_NAME = /^(?:[A-Za-z0-9_-]+\/)?t(?=[0-9a-z]*[0-9])[0-9a-z]+$/;
 const SPACE_ID_NAME = /^sp[0-9a-f]{16,}$/i;
+const TITLE_PREFIX = /^([A-Z0-9][A-Z0-9._-]{1,15})\s*:\s*(.*)$/;
+const TITLE_STOP = new Set(["The", "This", "That", "There", "Fix", "Add", "Update", "Restore", "Review", "Check", "Inspect", "Plan", "Implement", "Investigate", "Document", "Assess"]);
+const rawAgentTitle = (agent) => {
+  let s = String(agent?.title ?? "").trim().replace(/\s+/g, " ");
+  return s.replace(/^π\s*[:>]\s*/u, "").replace(/^[^\p{L}\p{N}[(]+/u, "").trim();
+};
+const shortenTitle = (s, max = 28) => {
+  const chars = [...s];
+  if (chars.length <= max) return s;
+  const prefix = chars.slice(0, max - 1).join("");
+  const cut = prefix.lastIndexOf(" ");
+  return `${(cut >= 12 ? prefix.slice(0, cut) : prefix).trimEnd()}…`;
+};
+const compactAgentTitle = (raw) => {
+  const match = raw.match(TITLE_PREFIX);
+  if (!match) return shortenTitle(raw);
+  const [, tag, rest] = match;
+  const words = rest.split(/\s+/).filter(Boolean);
+  const proper = [];
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i].replace(/^[("'`]+|[),.;:!?…"'`]+$/g, "");
+    if (/^[A-Z][A-Za-z0-9#+.-]*$/.test(word) && !TITLE_STOP.has(word)) proper.push(word);
+  }
+  const unique = [...new Set(proper)];
+  return unique.length === 1 ? unique[0] : tag;
+};
 const autoName = (space, list = []) => {
   const raw = String(space?.name ?? "").trim();
   const lower = raw.toLowerCase();
@@ -25,11 +51,14 @@ const autoName = (space, list = []) => {
   if (TERMINAL_LIKE_NAME.test(raw) || SPACE_ID_NAME.test(raw)) return true;
   return list.some((a) => a.space === space.id && (a.address === raw || a.address?.endsWith(`/${raw}`)));
 };
+const autoTitleSource = (space, list = []) =>
+  autoName(space, list) || list.some((a) => a.space === space.id && rawAgentTitle(a) === String(space?.name ?? "").trim());
 
 /** Turn an agent's terminal title into a space title, dropping its icon and generic prefixes. */
 export function cleanAgentSpaceTitle(agent) {
-  let s = String(agent?.title ?? "").trim().replace(/\s+/g, " ");
-  s = s.replace(/^π\s*[:>]\s*/u, "").replace(/^[^\p{L}\p{N}[(]+/u, "").trim();
+  const raw = rawAgentTitle(agent);
+  if (!raw) return "";
+  const s = compactAgentTitle(raw);
   if (!s || PLACEHOLDER_TITLES.has(s.toLowerCase()) || TERMINAL_LIKE_NAME.test(s) || SPACE_ID_NAME.test(s)) return "";
   if (/^([~/]|[A-Za-z]:\\)/.test(s) || /^\d+$/.test(s)) return "";
   const program = agent?.program?.name ?? "";
@@ -38,7 +67,7 @@ export function cleanAgentSpaceTitle(agent) {
 
 /** An automatic title for an unnamed space whose folder name is only a placeholder such as `tmp`. */
 export function autoSpaceTitle(space, list = []) {
-  if (!space || !autoName(space, list)) return "";
+  if (!space || !autoTitleSource(space, list)) return "";
   const mine = list.filter((a) => a.space === space.id);
   const current = String(space.name ?? "").trim().toLowerCase();
   for (const a of [...mine.filter((a) => a.focused), ...mine.filter((a) => !a.focused)]) {
@@ -538,7 +567,7 @@ export default class Spaces extends View {
     for (const id of [...pending.keys()]) if (!ids.has(id)) pending.delete(id);
     const now = Date.now();
     for (const s of sp) {
-      if (!autoName(s, list)) { pending.delete(s.id); continue; }
+      if (!autoTitleSource(s, list)) { pending.delete(s.id); continue; }
       const name = autoSpaceTitle(s, list);
       if (!name) continue;
       const last = pending.get(s.id);
@@ -551,7 +580,7 @@ export default class Spaces extends View {
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
-    const needTitle = sp.some(s => autoName(s));
+    const needTitle = sp.some(s => autoName(s) || String(s.name ?? "").includes(":"));
     let agentList = [];
     if (needTitle) {
       try { agentList = agents(); } catch { /* agent inventory is optional */ }

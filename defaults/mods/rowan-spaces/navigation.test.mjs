@@ -1077,13 +1077,29 @@ test('unnamed tmp spaces take a clean agent title once, and user names stay unto
   ];
   mod.autoTitle(world.spaces, world.agents, {notify() {}});
   assert.deepEqual(calls.filter((call) => call.name === 'space.rename').map((call) => [call.args.id, call.args.name]), [
-    ['sp-tmp', 'ROR2: Fix Risk of Rain 2 controller detection'],
+    ['sp-tmp', 'ROR2'],
   ]);
   mod.autoTitle(world.spaces, world.agents, {notify() {}});
   assert.equal(calls.filter((call) => call.name === 'space.rename').length, 1, 'pending rename is not duplicated');
-  tmp.named = true; tmp.name = 'ROR2: Fix Risk of Rain 2 controller detection';
+  tmp.named = true; tmp.name = 'ROR2';
   mod.autoTitle(world.spaces, world.agents, {notify() {}});
   assert.equal(calls.filter((call) => call.name === 'space.rename').length, 1);
+});
+
+test('compact auto-title derives Sprig from a long GATES session title and shortens old auto titles', async () => {
+  const {mod, world, calls} = await setup();
+  const tmp = {id: 'sp-gates', machine: null, name: 'tmp', named: false, folder: '/tmp', tabs: [{id: 'tab-1'}], status: null, active: false};
+  const old = {id: 'sp-old', machine: null, name: 'GATES: Add Sprig automated restoration and titling', named: true, folder: '/tmp', tabs: [{id: 'tab-2'}], status: null, active: false};
+  world.spaces = [tmp, old];
+  world.agents = [
+    {address: 't1', space: 'sp-gates', focused: true, title: 'π: 󰊙 GATES: Add Sprig automated restoration and titling', program: {name: 'omp'}},
+    {address: 't2', space: 'sp-old', focused: true, title: 'π: 󰊙 GATES: Add Sprig automated restoration and titling', program: {name: 'omp'}},
+  ];
+  mod.autoTitle(world.spaces, world.agents, {notify() {}});
+  assert.deepEqual(calls.filter((call) => call.name === 'space.rename').map((call) => [call.args.id, call.args.name]), [
+    ['sp-gates', 'Sprig'],
+    ['sp-old', 'Sprig'],
+  ]);
 });
 
 test('auto-title repairs stored terminal-id names from the agent title', async () => {
@@ -1093,7 +1109,7 @@ test('auto-title repairs stored terminal-id names from the agent title', async (
   world.agents = [{address: 't4s', space: 'sp-t4s', focused: true, title: 'π: 󰒋 SILO: Assess SILO status and contribution', program: {name: 'omp'}}];
   mod.autoTitle(world.spaces, world.agents, {notify() {}});
   assert.deepEqual(calls.filter((call) => call.name === 'space.rename').map((call) => [call.args.id, call.args.name]), [
-    ['sp-t4s', 'SILO: Assess SILO status and contribution'],
+    ['sp-t4s', 'SILO'],
   ]);
 });
 
