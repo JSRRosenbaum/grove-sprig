@@ -57,15 +57,16 @@
 use std::fmt::Write as _;
 
 use rquickjs::{
-    Array, Ctx, Error as JsError, Exception, FromJs, IntoJs, Module, Object, Promise,
+    Array, Ctx, Error as JsError, Exception, FromJs, Function, IntoJs, Module, Object, Promise,
     Result as JsResult, Value,
-    function::{Func, Rest},
+    function::{FromParam, FromParams, Func, IntoJsFunc, ParamRequirement, Params, Rest},
     loader::{ImportAttributes, Loader, Resolver},
     module::Declared,
 };
 
 use crate::{
     host_modules::{self, HostArguments, HostValue},
+    metrics::{self, HostFunctionCall, HostFunctionStage},
     scope,
 };
 
@@ -132,7 +133,11 @@ pub fn install(ctx: &Ctx<'_>) -> JsResult<()> {
     // borrows the context lifetime, and a closure cannot be inferred as
     // polymorphic over a lifetime appearing in both its parameter and its
     // return type — the same constraint `scheduler::js_sleep` works around.
-    globals.set("__host_async_call", Func::from(host_async_call))
+    if metrics::host_profiling_enabled() {
+        globals.set("__host_async_call", Func::<_, ProfiledAsyncParams>::new(ProfiledAsync))
+    } else {
+        globals.set("__host_async_call", Func::from(host_async_call))
+    }
 }
 
 /// One asynchronous call, from the arrow the generated module exports.
@@ -142,11 +147,24 @@ fn host_async_call<'js>(
     function: String,
     arguments: Rest<Argument>,
 ) -> JsResult<Promise<'js>> {
+    host_async_call_inner(ctx, module, function, arguments, None)
+}
+
+fn host_async_call_inner<'js>(
+    ctx: Ctx<'js>,
+    module: String,
+    function: String,
+    arguments: Rest<Argument>,
+    observed: Option<HostFunctionCall>,
+) -> JsResult<Promise<'js>> {
     let arguments = HostArguments::new(arguments.0.into_iter().map(|it| it.0));
     // Argument checking happens here, on the main thread and inside the calling
     // script's scope, so a refusal is a thrown `TypeError` at the call site
     // rather than a rejected promise the script has to await to hear about.
-    let work = host_modules::dispatch_async(&module, &function, &arguments).map_err(|error| {
+    let timer = observed.map(|call| call.time(HostFunctionStage::Native));
+    let work = host_modules::dispatch_async(&module, &function, &arguments);
+    drop(timer);
+    let work = work.map_err(|error| {
         Exception::throw_message(&ctx, &format!("`{module}.{function}`: {error}"))
     })?;
 
@@ -155,6 +173,29 @@ fn host_async_call<'js>(
             .map(Bridged)
             .map_err(|error| format!("`{module}.{function}`: {error}"))
     })
+}
+
+// A custom argument adapter preserves rquickjs's ordinary FromParam conversion
+// order while allowing its previously hidden conversion work to be timed.
+struct ProfiledAsync;
+struct ProfiledAsyncParams;
+
+impl<'js> IntoJsFunc<'js, ProfiledAsyncParams> for ProfiledAsync {
+    fn param_requirements() -> ParamRequirement {
+        <(Ctx<'js>, String, String, Rest<Argument>) as FromParams<'js>>::param_requirements()
+    }
+
+    fn call(&self, params: Params<'_, 'js>) -> JsResult<Value<'js>> {
+        let mut params = params.access();
+        let (ctx, module, function) =
+            <(Ctx<'js>, String, String) as FromParams<'js>>::from_params(&mut params)?;
+        let observed = render_host_call(&module, &function);
+        let timer = observed.map(|call| call.time(HostFunctionStage::Arguments));
+        let arguments = <Rest<Argument> as FromParam<'js>>::from_param(&mut params);
+        drop(timer);
+        let promise = host_async_call_inner(ctx.clone(), module, function, arguments?, observed)?;
+        promise.into_js(&ctx)
+    }
 }
 
 /// What an asynchronous host call is called in task diagnostics.
@@ -308,6 +349,10 @@ struct Binding {
 
 impl<'js> IntoJs<'js> for Binding {
     fn into_js(self, ctx: &Ctx<'js>) -> JsResult<Value<'js>> {
+        if metrics::host_profiling_enabled() {
+            return Function::new::<ProfiledSyncParams, _>(ctx.clone(), ProfiledBinding(self))?
+                .into_js(ctx);
+        }
         let Self { module, function } = self;
         Func::from(
             move |ctx: Ctx<'_>, arguments: Rest<Argument>| -> JsResult<Bridged> {
@@ -339,6 +384,63 @@ impl<'js> IntoJs<'js> for Binding {
             },
         )
         .into_js(ctx)
+    }
+}
+
+/// A host name is recorded only if the current Rust registry actually contains
+/// it; values supplied by a script to the private bridge are never labels.
+fn render_host_call(module: &str, function: &str) -> Option<HostFunctionCall> {
+    if scope::current_phase() != Some(scope::ScopePhase::Render) {
+        return None;
+    }
+    let generation = scope::current_generation()?;
+    if !metrics::host_render_active(generation) {
+        return None;
+    }
+    let registry = host_modules::modules();
+    let registered = registry.get(module).ok()?;
+    if !registered.has(function) {
+        return None;
+    }
+    metrics::host_function_call(generation, registered.name(), function)
+}
+
+struct ProfiledBinding(Binding);
+struct ProfiledSyncParams;
+
+impl<'js> IntoJsFunc<'js, ProfiledSyncParams> for ProfiledBinding {
+    fn param_requirements() -> ParamRequirement {
+        <(Ctx<'js>, Rest<Argument>) as FromParams<'js>>::param_requirements()
+    }
+
+    fn call(&self, params: Params<'_, 'js>) -> JsResult<Value<'js>> {
+        let observed = render_host_call(&self.0.module, &self.0.function);
+        let timer = observed.map(|call| call.time(HostFunctionStage::Arguments));
+        let parsed = <(Ctx<'js>, Rest<Argument>) as FromParams<'js>>::from_params(&mut params.access());
+        drop(timer);
+        let (ctx, arguments) = parsed?;
+        let arguments = HostArguments::new(arguments.0.into_iter().map(|it| it.0));
+        let runtime = scope::current_runtime()
+            .or_else(|| scope::with_current_app(|cx| ShellRuntime::global(cx)).flatten());
+        let timer = observed.map(|call| call.time(HostFunctionStage::Native));
+        let dispatched = match &runtime {
+            Some(runtime) => runtime.metrics().time_native(|| {
+                host_modules::dispatch(&self.0.module, &self.0.function, &arguments)
+            }),
+            None => host_modules::dispatch(&self.0.module, &self.0.function, &arguments),
+        };
+        drop(timer);
+        let value = match dispatched {
+            Ok(value) => Bridged(value),
+            Err(error) => return Err(Exception::throw_message(
+                &ctx,
+                &format!("`{}.{}`: {error}", self.0.module, self.0.function),
+            )),
+        };
+        let timer = observed.map(|call| call.time(HostFunctionStage::Result));
+        let result = value.into_js(&ctx);
+        drop(timer);
+        result
     }
 }
 

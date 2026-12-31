@@ -927,6 +927,8 @@ pub struct ViewObject {
     module_lease: Option<ApplicationModuleLease>,
     application: Option<Rc<ApplicationGeneration>>,
     jit_warm: Rc<Cell<bool>>,
+    // Set only on the temporary clone passed by ScriptView::rebuild.
+    profiling_id: Option<u64>,
 }
 
 impl std::fmt::Debug for ViewObject {
@@ -942,6 +944,7 @@ impl ViewObject {
             module_lease: None,
             application: None,
             jit_warm: Rc::new(Cell::new(false)),
+            profiling_id: None,
         }
     }
 
@@ -951,6 +954,10 @@ impl ViewObject {
 
     pub(crate) fn application_generation(&self) -> Option<Rc<ApplicationGeneration>> {
         self.application.clone()
+    }
+
+    pub(crate) fn set_profiling_id(&mut self, id: Option<u64>) {
+        self.profiling_id = id;
     }
 }
 
@@ -3003,6 +3010,7 @@ impl ShellRuntime {
                     module_lease: view_type.module_lease.clone(),
                     application: view_type.application.clone(),
                     jit_warm: Rc::new(Cell::new(false)),
+                    profiling_id: None,
                 })
             })
         })
@@ -3127,8 +3135,11 @@ impl ShellRuntime {
         let callbacks = self.callbacks.borrow_mut().begin();
 
         let first_render = !object.jit_warm.get();
+        // The view's actual GPUI window, sampled only for an observed render.
+        let window_active = object.profiling_id.map(|_| window.is_window_active());
         let render = || {
-            self.metrics.time_script_render(|| {
+            let mut host_render = None;
+            let root = self.metrics.time_script_render(object.profiling_id, window_active, || {
                 let (_guard, generation) = scope::enter_with_application(
                     self,
                     window,
@@ -3138,8 +3149,12 @@ impl ShellRuntime {
                     policy.clone(),
                     object.application_generation(),
                 );
-                (self.call_render(object, generation), policy)
-            })
+                host_render = Some(crate::metrics::host_render_scope(object.profiling_id, generation));
+                self.call_render(object, generation)
+            });
+            // Flushing per-host aggregates must not be charged to this render.
+            drop(host_render);
+            (root, policy)
         };
         let (root, policy) = if first_render {
             self.with_jit_suspended(|| Ok(render()))?

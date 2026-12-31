@@ -69,6 +69,9 @@ pub struct Policy {
     /// answers "under whose authority?"; "filed under whose name?" is the same
     /// question asked of persistence.
     application: Rc<str>,
+    // End of a host-supplied safe label within `application`, which may also
+    // contain private props. None means no label was explicitly supplied.
+    profiling_label_end: Option<usize>,
     capabilities: Capabilities,
     /// A live handle, not a value — and deliberately unlike `capabilities`.
     ///
@@ -112,6 +115,7 @@ impl Policy {
     pub fn new() -> Self {
         Self {
             application: Rc::from(DEFAULT_APPLICATION),
+            profiling_label_end: None,
             capabilities: Capabilities::default(),
             modules: Rc::new(RefCell::new(Rc::new(HostModules::default()))),
             store: Rc::new(RefCell::new(None)),
@@ -132,12 +136,25 @@ impl Policy {
         } else {
             Rc::from(name)
         };
+        self.profiling_label_end = None;
         self
     }
 
     /// The name this application's panels are filed under.
     pub fn application(&self) -> &str {
         &self.application
+    }
+
+    /// Marks the non-sensitive module name at the start of the application
+    /// identity without copying its potentially private props.
+    pub fn with_profiling_label(mut self, label: &str) -> Self {
+        self.profiling_label_end = (!label.is_empty() && self.application.starts_with(label))
+            .then_some(label.len());
+        self
+    }
+
+    pub(crate) fn profiling_label(&self) -> Option<&str> {
+        self.profiling_label_end.map(|end| &self.application[..end])
     }
 
     pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
@@ -263,6 +280,7 @@ impl Policy {
             // panels are filed under, and a copy that renamed them would lose
             // the layout the user had.
             application: self.application.clone(),
+            profiling_label_end: self.profiling_label_end,
             capabilities: self.capabilities.clone(),
             modules: self.modules.clone(),
             store: self.store.clone(),
@@ -279,6 +297,17 @@ mod tests {
 
     fn reading(root: &str) -> Policy {
         Policy::new().with_capabilities(Capabilities::new().read_roots([PathBuf::from(root)]))
+    }
+
+    #[test]
+    fn profiling_label_excludes_application_props() {
+        let policy = Policy::new()
+            .with_application("rowan-agents{\"input\":\"private\"}")
+            .with_profiling_label("rowan-agents");
+        assert_eq!(policy.profiling_label(), Some("rowan-agents"));
+        assert_eq!(policy.duplicate().profiling_label(), Some("rowan-agents"));
+        assert_eq!(policy.with_application("other").profiling_label(), None);
+        assert_eq!(Policy::new().with_profiling_label("not-app").profiling_label(), None);
     }
 
     /// Two plugins loaded at once hold two grants. This is the whole point.

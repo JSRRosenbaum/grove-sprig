@@ -74,6 +74,8 @@ pub struct ScriptView {
     /// a callback firing three seconds later must run under the grant its own
     /// script was loaded with, and no swap made in between can change that.
     policy: Rc<Policy>,
+    /// Present only after the opt-in profiler has queued this view's label.
+    profiling_id: Option<u64>,
     ownership: ViewOwnership,
     runtime: Rc<ShellRuntime>,
 }
@@ -124,6 +126,7 @@ impl ScriptView {
             dirty: true,
             retired: false,
             policy,
+            profiling_id: None,
             theme: None,
             error: None,
             ownership,
@@ -236,9 +239,15 @@ impl ScriptView {
         self.dirty = false;
 
         let runtime = self.runtime.clone();
-        let object = self.object.clone();
+        let mut object = self.object.clone();
         let policy = self.policy.clone();
         let entity = cx.entity();
+        if self.profiling_id.is_none() {
+            self.profiling_id = crate::metrics::register_script_view(
+                policy.profiling_label().unwrap_or("<unknown>"),
+            );
+        }
+        object.set_profiling_id(self.profiling_id);
 
         match runtime.build_snapshot(&object, Some(entity), policy, window, cx) {
             Ok(snapshot) => {
