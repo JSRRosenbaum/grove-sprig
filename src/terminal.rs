@@ -1435,11 +1435,15 @@ impl TerminalView {
              let mut remote_path = None;
              if let Some((target, _)) = self.link_at_with(pos, |path| {
                  let resolved = links::resolve(path, self.cwd.as_deref(), remote);
-                 if remote && resolved.native.is_none() {
-                     remote_path = links::remote_file_path(path, self.cwd.as_deref());
+                 if remote && (resolved.native.is_none() || matches!(&resolved.native, Some(links::Target::Url(url)) if url.starts_with("file://"))) {
+                    remote_path = links::remote_file_path(path, self.cwd.as_deref());
                  }
                  Some(resolved)
              }) {
+                 if let Some(path) = remote_path {
+                     let host = self.address.split('/').next().unwrap_or_default().to_owned();
+                     if !host.is_empty() { Self::open_remote_file(host, path); return true; }
+                 }
                  Self::open_link(target, cx);
                  return true;
              }
