@@ -39,6 +39,22 @@ pub(crate) fn socket_at(home: &Path, id: u32) -> PathBuf {
     if id == 1 { home.join("herdr-app.sock") } else { home.join("views").join(id.to_string()).join("herdr-app.sock") }
 }
 
+/// Connect to a live socket, or report an absent/stale socket.
+pub(crate) fn connect_socket(path: &Path) -> io::Result<Option<UnixStream>> {
+    match UnixStream::connect(path) {
+        Ok(stream) => Ok(Some(stream)),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => Ok(None),
+        // Windows AF_UNIX can report a network error for a missing parent
+        // directory. No socket can exist there; keep other errors visible.
+        #[cfg(windows)]
+        Err(_) if path.parent().is_some_and(|parent| {
+            fs::metadata(parent).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+        }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+
 pub fn socket_for(id: u32) -> PathBuf {
     socket_at(&crate::mods::app_dir(), id)
 }
@@ -141,9 +157,9 @@ fn claim_at(home: &Path) -> io::Result<Lease> {
             Err(TryLockError::Error(e)) => return Err(e),
         }
         // A pre-multiwindow process does not hold a lease. Never take its slot.
-        match UnixStream::connect(socket_at(home, id)) {
-            Ok(_) => continue,
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {},
+        match connect_socket(&socket_at(home, id)) {
+            Ok(Some(_)) => continue,
+            Ok(None) => {},
             Err(e) => return Err(io::Error::new(e.kind(), format!("cannot inspect window {id} socket: {e}"))),
         }
         if id != 1 { seed(home, id)?; }
@@ -304,6 +320,28 @@ mod tests {
         let lease = claim_at(&home).unwrap();
         assert_eq!(lease.id, 2);
         drop((lease, listener));
+        fs::remove_dir_all(home).unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn fresh_windows_claim_independent_slots() {
+        let home = std::env::temp_dir().join(format!(
+            "hi-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+        ));
+        fs::create_dir_all(&home).unwrap();
+        let first = claim_at(&home).unwrap();
+        assert_eq!(first.id, 1);
+        assert!(!home.join("views/2").exists());
+        let second = claim_at(&home).unwrap();
+        assert_eq!(second.id, 2);
+        drop((first, second));
         fs::remove_dir_all(home).unwrap();
     }
 }

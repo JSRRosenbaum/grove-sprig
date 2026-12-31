@@ -73,9 +73,9 @@ fn connect(id: u32) -> Result<Option<UnixStream>, String> {
 
 fn connect_at(home: &std::path::Path, id: u32) -> Result<Option<UnixStream>, String> {
     let path = crate::instances::socket_at(home, id);
-    match UnixStream::connect(&path) {
-        Ok(stream) => Ok(Some(stream)),
-        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {
+    match crate::instances::connect_socket(&path) {
+        Ok(Some(stream)) => Ok(Some(stream)),
+        Ok(None) => {
             if crate::instances::lease_active_at(home, id).map_err(|e| format!("cannot inspect window {id} lease: {e}"))? {
                 Err(format!("window {id} is starting or not accepting control requests"))
             } else {
