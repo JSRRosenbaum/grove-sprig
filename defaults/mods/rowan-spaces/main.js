@@ -29,6 +29,8 @@ const shortenTitle = (s, max = 28) => {
   const cut = prefix.lastIndexOf(" ");
   return `${(cut >= 12 ? prefix.slice(0, cut) : prefix).trimEnd()}…`;
 };
+const cleanWord = (word) => word.replace(/^[("'`]+|[),.;:!?…"'`]+$/g, "");
+const isProperWord = (word) => /^[A-Z][A-Za-z0-9#+.-]*$/.test(word) && !TITLE_STOP.has(word);
 const compactAgentTitle = (raw) => {
   const match = raw.match(TITLE_PREFIX);
   if (!match) return shortenTitle(raw);
@@ -36,11 +38,19 @@ const compactAgentTitle = (raw) => {
   const words = rest.split(/\s+/).filter(Boolean);
   const proper = [];
   for (let i = 1; i < words.length; i++) {
-    const word = words[i].replace(/^[("'`]+|[),.;:!?…"'`]+$/g, "");
-    if (/^[A-Z][A-Za-z0-9#+.-]*$/.test(word) && !TITLE_STOP.has(word)) proper.push(word);
+    const word = cleanWord(words[i]);
+    if (isProperWord(word)) proper.push(word);
   }
   const unique = [...new Set(proper)];
-  return unique.length === 1 ? unique[0] : tag;
+  if (unique.length === 1) return unique[0];
+  // Two adjacent proper names ("Claude Code", "PA Titans") name the task
+  // better than an opaque tag; connector-separated pairs ("Risk of Rain")
+  // keep the tag so they are not reduced to "Risk Rain".
+  for (let i = 1; i + 1 < words.length; i++) {
+    const a = cleanWord(words[i]), b = cleanWord(words[i + 1]);
+    if (isProperWord(a) && isProperWord(b)) return `${a} ${b}`;
+  }
+  return tag;
 };
 const autoName = (space, list = []) => {
   const raw = String(space?.name ?? "").trim();
@@ -51,8 +61,11 @@ const autoName = (space, list = []) => {
   if (TERMINAL_LIKE_NAME.test(raw) || SPACE_ID_NAME.test(raw)) return true;
   return list.some((a) => a.space === space.id && (a.address === raw || a.address?.endsWith(`/${raw}`)));
 };
+const agentTag = (agent) => rawAgentTitle(agent).match(TITLE_PREFIX)?.[1] ?? "";
 const autoTitleSource = (space, list = []) =>
-  autoName(space, list) || list.some((a) => a.space === space.id && rawAgentTitle(a) === String(space?.name ?? "").trim());
+  autoName(space, list) || list.some((a) => a.space === space.id && (
+    rawAgentTitle(a) === String(space?.name ?? "").trim() || agentTag(a) === String(space?.name ?? "").trim()
+  ));
 
 /** Turn an agent's terminal title into a space title, dropping its icon and generic prefixes. */
 export function cleanAgentSpaceTitle(agent) {
@@ -104,6 +117,7 @@ export default class Spaces extends View {
     this.busy = {}; this.ready = {}; this.at = {}; this.watching = new Set();
     this.shown = new Set(spaces().map(s => s.id)); this.born = {}; this.machines = [];
     this.autoTitlePending = new Map();
+    this.tagChecked = false; this.tagCheckAt = Date.now();
     this.handle = cx.focus_handle();
     this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
     for (const state of Object.values(this.reconnecting)) state.busy = false;
@@ -580,11 +594,13 @@ export default class Spaces extends View {
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
-    const needTitle = sp.some(s => autoName(s) || String(s.name ?? "").includes(":"));
+    const tagCheck = !this.tagChecked && now - this.tagCheckAt < 10000;
+    const needTitle = tagCheck || sp.some(s => autoName(s) || String(s.name ?? "").includes(":"));
     let agentList = [];
     if (needTitle) {
       try { agentList = agents(); } catch { /* agent inventory is optional */ }
     }
+    if (tagCheck && (agentList.length > 0 || now - this.tagCheckAt >= 10000)) this.tagChecked = true;
     this.autoTitle(sp, agentList, cx);
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     this.syncHierarchy(cx);

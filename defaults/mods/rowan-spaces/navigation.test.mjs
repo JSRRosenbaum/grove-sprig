@@ -1086,6 +1086,22 @@ test('unnamed tmp spaces take a clean agent title once, and user names stay unto
   assert.equal(calls.filter((call) => call.name === 'space.rename').length, 1);
 });
 
+test('auto-title uses a contiguous proper name when an OMP tag is opaque', async () => {
+  const {mod, world, calls} = await setup();
+  const tmp = {id: 'sp-wgssh', machine: null, name: 'tmp', named: false, folder: '/tmp', tabs: [{id: 'tab-1'}], status: null, active: false};
+  const old = {id: 'sp-wgssh-old', machine: null, name: 'WGSSH', named: true, folder: '/tmp', tabs: [{id: 'tab-2'}], status: null, active: false};
+  world.spaces = [tmp, old];
+  world.agents = [
+    {address: 't1', space: 'sp-wgssh', focused: true, title: 'π: 󰊖 WGSSH: Update Claude Code and SSH via VPN', program: {name: 'omp'}},
+    {address: 't2', space: 'sp-wgssh-old', focused: true, title: 'π: 󰊖 WGSSH: Update Claude Code and SSH via VPN', program: {name: 'omp'}},
+  ];
+  mod.autoTitle(world.spaces, world.agents, {notify() {}});
+  assert.deepEqual(calls.filter((call) => call.name === 'space.rename').map((call) => [call.args.id, call.args.name]), [
+    ['sp-wgssh', 'Claude Code'],
+    ['sp-wgssh-old', 'Claude Code'],
+  ]);
+});
+
 test('compact auto-title derives Sprig from a long GATES session title and shortens old auto titles', async () => {
   const {mod, world, calls} = await setup();
   const tmp = {id: 'sp-gates', machine: null, name: 'tmp', named: false, folder: '/tmp', tabs: [{id: 'tab-1'}], status: null, active: false};
