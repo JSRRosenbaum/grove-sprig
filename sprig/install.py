@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 import tomllib
 import sys
@@ -21,6 +22,7 @@ _compiler_spec = importlib.util.spec_from_file_location('legacy_keys', ROOT / 'l
 legacy_keys = importlib.util.module_from_spec(_compiler_spec)
 _compiler_spec.loader.exec_module(legacy_keys)
 MANIFEST = '.rowan-install-manifest.json'
+SKILL_EXTENSIONS = ('.md', '.json', '.yml', '.yaml', '.txt')
 
 # Names the retired customization bundle owned, so a pre-manifest app home can
 # be cleaned without a complete manifest: `mods/rowan-*` and
@@ -75,8 +77,117 @@ def payload(root):
         if source.is_file() and (source.suffix == '.py' or source.name == 'LICENSE'
                                  or source.relative_to(runtime).as_posix() == 'skills/herdr-workthreads/SKILL.md'):
             files[('app', source.relative_to(root).as_posix())] = source.read_bytes()
+    skills_root = root / 'skills'
+    if skills_root.is_dir():
+        for source in sorted(skills_root.rglob('*')):
+            if not source.is_file():
+                continue
+            rel = source.relative_to(skills_root)
+            if any(part.startswith('.') or part in ('tests', '__tests__') for part in rel.parts):
+                continue
+            if source.suffix not in SKILL_EXTENSIONS:
+                continue
+            data = source.read_bytes()
+            if source.suffix == '.json':
+                json_object(data, str(source))
+            files[('app', source.relative_to(root).as_posix())] = data
     defaults = json_object((root / 'rowan-keys.json').read_bytes(), 'legacy key defaults')
     return files, defaults
+
+
+def top_level_skill_names(files):
+    """Direct child directories under skills/ that contain a SKILL.md."""
+    names = set()
+    for kind, relative in files:
+        if kind != 'app':
+            continue
+        parts = Path(relative).parts
+        if len(parts) == 3 and parts[0] == 'skills' and parts[2] == 'SKILL.md' and not parts[1].startswith('.'):
+            names.add(parts[1])
+    return sorted(names)
+
+
+def is_dir_link(path):
+    """True for POSIX symlinks and Windows junctions/reparse points."""
+    if path.is_symlink():
+        return True
+    isjunction = getattr(os.path, 'isjunction', None)
+    if isjunction is not None and isjunction(path):
+        return True
+    if os.name == 'nt':
+        try:
+            attrs = getattr(os.lstat(path), 'st_file_attributes', 0)
+            return bool(attrs & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
+        except OSError:
+            return False
+    return False
+
+
+def dir_link_points_to(link, target):
+    try:
+        resolved_link = os.path.normcase(os.path.realpath(link))
+        resolved_target = os.path.normcase(os.path.realpath(target))
+        return resolved_link == resolved_target
+    except OSError:
+        return False
+
+
+def create_dir_link(link, target):
+    """Create a directory symlink on POSIX or a directory junction on Windows."""
+    if os.name == 'nt':
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def remove_dir_link(link):
+    """Remove a directory symlink or Windows junction without touching its target."""
+    if os.name == 'nt':
+        os.rmdir(link)
+    else:
+        link.unlink()
+
+
+def sync_skill_links(app_home, skills_dir, names, previous_links):
+    """Link each top-level app_home/skills/<name> into skills_dir; leave foreign entries alone."""
+    skills_dir = Path(skills_dir).expanduser().resolve()
+    skills_dir.mkdir(parents=True, exist_ok=True)
+    skills_root = (app_home / 'skills').resolve()
+    desired = {
+        str(skills_dir / name): str(app_home / 'skills' / name)
+        for name in names
+    }
+    results = []
+    owned = []
+    for link_str, target_str in desired.items():
+        link = Path(link_str)
+        target = Path(target_str)
+        if is_dir_link(link):
+            if dir_link_points_to(link, target):
+                results.append({'link': link_str, 'target': target_str, 'action': 'unchanged'})
+                owned.append({'link': link_str, 'target': target_str})
+            else:
+                results.append({'link': link_str, 'target': target_str, 'action': 'skipped'})
+            continue
+        if link.exists():
+            results.append({'link': link_str, 'target': target_str, 'action': 'skipped'})
+            continue
+        create_dir_link(link, target)
+        results.append({'link': link_str, 'target': target_str, 'action': 'created'})
+        owned.append({'link': link_str, 'target': target_str})
+    for entry in previous_links:
+        link_str, target_str = entry['link'], entry['target']
+        if link_str in desired:
+            continue
+        link = Path(link_str)
+        target = Path(target_str)
+        if not target.resolve().is_relative_to(skills_root):
+            continue
+        if is_dir_link(link) and dir_link_points_to(link, target):
+            remove_dir_link(link)
+            results.append({'link': link_str, 'target': target_str, 'action': 'removed'})
+    return owned, results
 
 
 def stage_file(destination, data, prefix, mode=None):
@@ -117,7 +228,10 @@ def owned_path(kind, relative):
         allowed = (relative in ('legacy_plugins.py', 'legacy_worktrees.py')
                    or len(path.parts) >= 3 and path.parts[:2] == ('plugin_runtimes', 'workthreads')
                    and (path.suffix == '.py' or path.name == 'LICENSE'
-                        or relative == 'plugin_runtimes/workthreads/skills/herdr-workthreads/SKILL.md'))
+                        or relative == 'plugin_runtimes/workthreads/skills/herdr-workthreads/SKILL.md')
+                   or len(path.parts) >= 3 and path.parts[0] == 'skills'
+                   and not any(part.startswith('.') or part in ('tests', '__tests__') for part in path.parts[1:])
+                   and path.suffix in SKILL_EXTENSIONS)
     else:
         allowed = kind == 'agent' and relative == 'extensions/rowan-omp-display.ts'
     if not allowed:
@@ -140,7 +254,8 @@ def owned_for_removal(kind, relative):
     return owned_path(kind, relative)
 
 
-def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machine_configs=(), legacy_key_source='local'):
+def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machine_configs=(), legacy_key_source='local',
+            skills_dir=None):
     app_home, agent_home, backup_home = (
         Path(p).expanduser().resolve() for p in (app_home, agent_home, backup_home)
     )
@@ -178,7 +293,7 @@ def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machin
         metadata['machines'][name] = machine
     metadata['machines'] = dict(sorted(metadata['machines'].items()))
     manifest_path = destination_path(app_home, MANIFEST)
-    previous, previous_bindings = set(), {}
+    previous, previous_bindings, previous_skill_links = set(), {}, []
     if manifest_path.exists():
         manifest = json_object(manifest_path.read_bytes(), 'ownership manifest')
         if manifest.get('version') != 1 or not isinstance(manifest.get('files'), list) or not isinstance(manifest.get('agent_home'), str):
@@ -187,6 +302,13 @@ def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machin
         if not isinstance(previous_bindings, dict) or not all(
                 isinstance(k, str) and isinstance(v, str) for k, v in previous_bindings.items()):
             raise ValueError('Invalid ownership manifest bindings')
+        raw_links = manifest.get('skill_links', [])
+        if not isinstance(raw_links, list) or not all(
+                isinstance(item, dict) and set(item) == {'link', 'target'}
+                and isinstance(item['link'], str) and isinstance(item['target'], str)
+                for item in raw_links):
+            raise ValueError('Invalid ownership manifest skill_links')
+        previous_skill_links = raw_links
         for entry in manifest['files']:
             if not isinstance(entry, dict) or set(entry) != {'root', 'path'}:
                 raise ValueError('Invalid ownership manifest entry')
@@ -228,10 +350,18 @@ def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machin
     contents[keys_path] = (json.dumps(keys, indent=2, ensure_ascii=False) + '\n').encode()
     contents[destination_path(app_home, 'legacy-keys.json')] = (
         json.dumps(metadata, indent=2, ensure_ascii=False) + '\n').encode()
+    skill_names = top_level_skill_names(files)
+    planned_skill_links = (
+        [{'link': str(Path(skills_dir).expanduser().resolve() / name),
+          'target': str(app_home / 'skills' / name)} for name in skill_names]
+        if skills_dir is not None else previous_skill_links
+    )
     new_manifest = {
         'version': 1, 'agent_home': str(agent_home), 'bindings': current_bindings,
         'files': [{'root': kind, 'path': relative} for kind, relative in sorted(files)],
     }
+    if planned_skill_links:
+        new_manifest['skill_links'] = planned_skill_links
     contents[manifest_path] = (json.dumps(new_manifest, indent=2) + '\n').encode()
     # The retired bundle owned whole directories, and installers before the
     # ownership manifest wrote some of them without recording them, so the
@@ -330,10 +460,23 @@ def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machin
         if directory.is_dir() and not any(directory.iterdir()):
             directory.rmdir()
             pruned.append(directory)
+    skill_link_results = []
+    if skills_dir is not None:
+        owned_skill_links, skill_link_results = sync_skill_links(
+            app_home, skills_dir, skill_names, previous_skill_links)
+        if owned_skill_links != planned_skill_links:
+            if owned_skill_links:
+                new_manifest['skill_links'] = owned_skill_links
+            else:
+                new_manifest.pop('skill_links', None)
+            manifest_bytes = (json.dumps(new_manifest, indent=2) + '\n').encode()
+            tmp_manifest = stage_file(manifest_path, manifest_bytes, '.sprig-new-', original_modes.get(manifest_path))
+            os.replace(tmp_manifest, manifest_path)
     print(json.dumps({'app_home': str(app_home), 'agent_home': str(agent_home),
                       'backup': str(backup_home), 'installed_files': len(files),
                       'retired_files': len(deletions), 'retired_mod_dirs': len(pruned),
                       'protected_defaults': protected,
+                      'skill_links': skill_link_results,
                       'settings_preserved': True}, indent=2))
 
 
@@ -341,6 +484,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app-home', type=Path, default=Path(os.environ.get('HERDR_APP_HOME', Path.home() / '.config/herdr-app')))
     parser.add_argument('--agent-home', type=Path, default=Path(os.environ.get('PI_CODING_AGENT_DIR', Path.home() / '.omp/agent')))
+    parser.add_argument('--skills-dir', type=Path, default=Path(os.environ.get('SPRIG_SKILLS_DIR', Path.home() / '.agents/skills')),
+                        help='Canonical shared skills directory to link top-level Sprig skills into (symlinks on POSIX, junctions on Windows)')
+    parser.add_argument('--no-skill-links', action='store_true',
+                        help='Copy skills into app_home/skills without creating or removing links in --skills-dir')
     parser.add_argument('--backup-home', type=Path)
     parser.add_argument('--legacy-config', type=Path, help='Original Herdr config.toml (otherwise discover an unambiguous local config)')
     parser.add_argument('--legacy-machine-config', action='append', default=[], metavar='NAME=PATH',
@@ -349,4 +496,5 @@ if __name__ == '__main__':
                         help='Use local normal keys plus source commands (default), or full source-machine keys')
     args = parser.parse_args()
     backup = args.backup_home or Path.home() / '.local/state/herdr-app' / ('rowan-sidebar-backup-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))
-    install(args.app_home, args.agent_home, backup, args.legacy_config, args.legacy_machine_config, args.legacy_key_source)
+    skills_target = None if args.no_skill_links else args.skills_dir
+    install(args.app_home, args.agent_home, backup, args.legacy_config, args.legacy_machine_config, args.legacy_key_source, skills_dir=skills_target)

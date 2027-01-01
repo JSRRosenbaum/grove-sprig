@@ -44,11 +44,11 @@ class InstallerTests(unittest.TestCase):
         self.addCleanup(self.patcher.stop)
         self.counter = 0
 
-    def install(self):
+    def install(self, skills_dir=None):
         self.counter += 1
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            installer.install(self.app, self.agent, self.root / f'backup-{self.counter}', self.config)
+            installer.install(self.app, self.agent, self.root / f'backup-{self.counter}', self.config, skills_dir=skills_dir)
         return json.loads(out.getvalue())
 
     def put(self, path, content):
@@ -266,13 +266,68 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn(str(self.app / 'mods/rowan-spaces/main.js'), saved)
 
     def test_cli_explicit_roots_and_environment_defaults(self):
-        app, agent = self.root / 'cli-app', self.root / 'cli-agent'
-        env = dict(os.environ, HERDR_APP_HOME=str(self.root / 'env-app'), PI_CODING_AGENT_DIR=str(self.root / 'env-agent'))
+        app, agent, skills = self.root / 'cli-app', self.root / 'cli-agent', self.root / 'cli-skills'
+        env = dict(os.environ, HERDR_APP_HOME=str(self.root / 'env-app'), PI_CODING_AGENT_DIR=str(self.root / 'env-agent'), SPRIG_SKILLS_DIR=str(skills))
         subprocess.run([sys.executable, str(SOURCE / 'install.py'), '--legacy-config', str(self.config), '--app-home', str(app), '--agent-home', str(agent), '--backup-home', str(self.root / 'cli-backup')], env=env, check=True, capture_output=True)
         self.assertEqual(json.loads((app / 'keys.json').read_text())['global'], {})
+        self.assertTrue((skills / 'sprig').is_symlink())
+        self.assertEqual((skills / 'sprig').resolve(), (app / 'skills/sprig').resolve())
         self.assertFalse((self.root / 'env-app').exists())
-        subprocess.run([sys.executable, str(SOURCE / 'install.py'), '--legacy-config', str(self.config), '--backup-home', str(self.root / 'env-backup')], env=env, check=True, capture_output=True)
+        subprocess.run([sys.executable, str(SOURCE / 'install.py'), '--legacy-config', str(self.config), '--no-skill-links', '--backup-home', str(self.root / 'env-backup')], env=env, check=True, capture_output=True)
         self.assertEqual(json.loads((self.root / 'env-app/keys.json').read_text())['global'], {})
+        self.assertTrue((self.root / 'env-app/skills/sprig/SKILL.md').is_file())
+        self.assertTrue((self.root / 'env-app/skills/sprig/references/mcps.md').is_file())
+        # --no-skill-links leaves the earlier link untouched
+        self.assertEqual((skills / 'sprig').resolve(), (app / 'skills/sprig').resolve())
+
+    def test_skills_router_standalone_links_foreign_skip_and_stale_cleanup(self):
+        shutil.copytree(SOURCE / 'skills', self.source / 'skills')
+        self.put(self.source / 'skills/sprig/subskills/nested/SKILL.md', b'---\nname: nested\n---\n')
+        self.put(self.source / 'skills/artifact-server/SKILL.md', b'---\nname: artifact-server\n---\n')
+        self.put(self.source / 'skills/not-a-skill/README.md', b'notes')
+        skills_dir = self.root / 'shared-skills'
+        foreign_target = self.root / 'foreign-skill'
+        self.put(foreign_target / 'SKILL.md', b'foreign')
+        skills_dir.mkdir()
+        (skills_dir / 'artifact-server').symlink_to(foreign_target, target_is_directory=True)
+
+        receipt = self.install(skills_dir=skills_dir)
+        by_name = {Path(item['link']).name: item['action'] for item in receipt['skill_links']}
+        self.assertEqual(by_name, {'artifact-server': 'skipped', 'sprig': 'created'})
+        self.assertTrue((self.app / 'skills/sprig/SKILL.md').is_file())
+        self.assertTrue((self.app / 'skills/sprig/references/mcps.md').is_file())
+        self.assertTrue((self.app / 'skills/sprig/subskills/nested/SKILL.md').is_file())
+        self.assertTrue((skills_dir / 'sprig').is_symlink())
+        self.assertEqual((skills_dir / 'sprig').resolve(), (self.app / 'skills/sprig').resolve())
+        self.assertFalse((skills_dir / 'nested').exists())
+        self.assertFalse((skills_dir / 'not-a-skill').exists())
+        self.assertEqual((skills_dir / 'artifact-server').resolve(), foreign_target.resolve())
+
+        manifest = json.loads((self.app / '.rowan-install-manifest.json').read_text())
+        self.assertEqual([Path(entry['link']).name for entry in manifest['skill_links']], ['sprig'])
+
+        # Remove the sprig router skill from source; stale owned link is removed, foreign link stays.
+        shutil.rmtree(self.source / 'skills/sprig')
+        receipt2 = self.install(skills_dir=skills_dir)
+        by_name2 = {Path(item['link']).name: item['action'] for item in receipt2['skill_links']}
+        self.assertEqual(by_name2, {'artifact-server': 'skipped', 'sprig': 'removed'})
+        self.assertFalse((skills_dir / 'sprig').exists() or (skills_dir / 'sprig').is_symlink())
+        self.assertEqual((skills_dir / 'artifact-server').resolve(), foreign_target.resolve())
+
+    def test_windows_uses_junctions_for_skill_links(self):
+        fake_winapi = type('FakeWinApi', (), {})()
+        calls = []
+        fake_winapi.CreateJunction = lambda target, link: calls.append(('create', target, link))
+        removed = []
+        target = self.app / 'skills/sprig'
+        link = self.root / 'win-skills/sprig'
+        with patch.object(installer.os, 'name', 'nt'), \
+             patch.dict(sys.modules, {'_winapi': fake_winapi}), \
+             patch.object(installer.os, 'rmdir', side_effect=lambda p: removed.append(str(p))):
+            installer.create_dir_link(link, target)
+            installer.remove_dir_link(link)
+        self.assertEqual(calls, [('create', str(target), str(link))])
+        self.assertEqual(removed, [str(link)])
 
 
 if __name__ == '__main__':
