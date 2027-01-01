@@ -260,38 +260,44 @@ def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machin
         Path(p).expanduser().resolve() for p in (app_home, agent_home, backup_home)
     )
     files, defaults = payload(ROOT)
-    config_path = legacy_keys.discover_config(legacy_config)
-    overlay, metadata = legacy_keys.compile_profile(defaults, config_path)
-    if legacy_key_source not in ('local', 'server'):
-        raise ValueError('legacy key source must be local or server')
-    remote_bindings, remote_default = legacy_keys.compile_profile(
-        defaults, config_path, commands_override=[])
-    remote_default['bindings'] = remote_bindings
-    metadata['remote_default'] = remote_default
-    metadata['key_source'] = legacy_key_source
-    metadata['bindings'] = overlay
-    metadata['machines'] = {}
-    for item in legacy_machine_configs:
-        name, separator, source = item.partition('=')
-        if not separator or not name.strip() or name != name.strip() or not source or name.lower() == 'local':
-            raise ValueError('Expected --legacy-machine-config NAME=PATH (NAME must not be local)')
-        if name in metadata['machines']:
-            raise ValueError(f'Duplicate legacy machine profile: {name}')
-        path = legacy_keys.discover_config(source)
-        if legacy_key_source == 'local':
-            with path.open('rb') as stream:
-                endpoint = tomllib.load(stream)
-            endpoint_keys = endpoint.get('keys', {})
-            if not isinstance(endpoint_keys, dict):
-                raise ValueError(f'Legacy keys for {name} must be a TOML table')
-            bindings, machine = legacy_keys.compile_profile(
-                defaults, config_path, validate_local_dependencies=False,
-                commands_override=endpoint_keys.get('command', []))
-        else:
-            bindings, machine = legacy_keys.compile_profile(defaults, path, validate_local_dependencies=False)
-        machine['bindings'] = bindings
-        metadata['machines'][name] = machine
-    metadata['machines'] = dict(sorted(metadata['machines'].items()))
+    keys_path = destination_path(app_home, 'keys.json')
+    explicit_legacy = (legacy_config is not None) or bool(legacy_machine_configs)
+    config_path = legacy_keys.discover_config(legacy_config) if explicit_legacy or not keys_path.exists() else None
+    apply_legacy = explicit_legacy or (config_path is not None and not keys_path.exists())
+    if apply_legacy:
+        overlay, metadata = legacy_keys.compile_profile(defaults, config_path)
+        if legacy_key_source not in ('local', 'server'):
+            raise ValueError('legacy key source must be local or server')
+        remote_bindings, remote_default = legacy_keys.compile_profile(
+            defaults, config_path, commands_override=[])
+        remote_default['bindings'] = remote_bindings
+        metadata['remote_default'] = remote_default
+        metadata['key_source'] = legacy_key_source
+        metadata['bindings'] = overlay
+        metadata['machines'] = {}
+        for item in legacy_machine_configs:
+            name, separator, source = item.partition('=')
+            if not separator or not name.strip() or name != name.strip() or not source or name.lower() == 'local':
+                raise ValueError('Expected --legacy-machine-config NAME=PATH (NAME must not be local)')
+            if name in metadata['machines']:
+                raise ValueError(f'Duplicate legacy machine profile: {name}')
+            path = legacy_keys.discover_config(source)
+            if legacy_key_source == 'local':
+                with path.open('rb') as stream:
+                    endpoint = tomllib.load(stream)
+                endpoint_keys = endpoint.get('keys', {})
+                if not isinstance(endpoint_keys, dict):
+                    raise ValueError(f'Legacy keys for {name} must be a TOML table')
+                bindings, machine = legacy_keys.compile_profile(
+                    defaults, config_path, validate_local_dependencies=False,
+                    commands_override=endpoint_keys.get('command', []))
+            else:
+                bindings, machine = legacy_keys.compile_profile(defaults, path, validate_local_dependencies=False)
+            machine['bindings'] = bindings
+            metadata['machines'][name] = machine
+        metadata['machines'] = dict(sorted(metadata['machines'].items()))
+    else:
+        overlay, metadata = None, None
     manifest_path = destination_path(app_home, MANIFEST)
     previous, previous_bindings, previous_skill_links = set(), {}, []
     if manifest_path.exists():
@@ -316,19 +322,32 @@ def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machin
             owned_for_removal(kind, relative)
             if kind != 'agent' or manifest['agent_home'] == str(agent_home):
                 previous.add((kind, relative))
-    keys_path = destination_path(app_home, 'keys.json')
-    if keys_path.exists():
-        keys = json_object(keys_path.read_bytes(), 'existing keys.json')
+    keys_preserved = False
+    default_keys_bytes = None
+    if apply_legacy:
+        if keys_path.exists():
+            keys = json_object(keys_path.read_bytes(), 'existing keys.json')
+        else:
+            defaults_name = 'keys.macos.json' if sys.platform == 'darwin' else 'keys.json'
+            keys = json_object((ROOT.parent / 'defaults' / defaults_name).read_bytes(), 'platform key defaults')
+        # The explicit legacy profile owns these scopes. Keeping newer global or
+        # terminal shortcuts would intercept keys the old terminal passed to its
+        # program. The transaction backs up the complete original keys.json.
+        keys['global'] = {}
+        keys['terminal'] = {}
+        keys.update(overlay)
+        current_bindings = overlay['layout:rowan-terminal']
+    elif keys_path.exists():
+        json_object(keys_path.read_bytes(), 'existing keys.json')
+        keys = None
+        current_bindings = previous_bindings
+        keys_preserved = True
     else:
-        defaults = 'keys.macos.json' if sys.platform == 'darwin' else 'keys.json'
-        keys = json_object((ROOT.parent / 'defaults' / defaults).read_bytes(), 'platform key defaults')
-    # The legacy profile owns these scopes. Keeping newer global or terminal
-    # shortcuts would intercept keys the old terminal passed to its program.
-    # The transaction backs up the complete original keys.json.
-    keys['global'] = {}
-    keys['terminal'] = {}
-    keys.update(overlay)
-    current_bindings = overlay['layout:rowan-terminal']
+        defaults_name = 'keys.macos.json' if sys.platform == 'darwin' else 'keys.json'
+        default_keys_bytes = (ROOT.parent / 'defaults' / defaults_name).read_bytes()
+        json_object(default_keys_bytes, 'platform key defaults')
+        keys = None
+        current_bindings = {}
     roots = {'app': app_home, 'agent': agent_home}
     for kind, relative in files:
         owned_path(kind, relative)
@@ -347,9 +366,12 @@ def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machin
         destination_path(roots[kind], relative): data
         for (kind, relative), data in files.items()
     }
-    contents[keys_path] = (json.dumps(keys, indent=2, ensure_ascii=False) + '\n').encode()
-    contents[destination_path(app_home, 'legacy-keys.json')] = (
-        json.dumps(metadata, indent=2, ensure_ascii=False) + '\n').encode()
+    if apply_legacy:
+        contents[keys_path] = (json.dumps(keys, indent=2, ensure_ascii=False) + '\n').encode()
+        contents[destination_path(app_home, 'legacy-keys.json')] = (
+            json.dumps(metadata, indent=2, ensure_ascii=False) + '\n').encode()
+    elif default_keys_bytes is not None:
+        contents[keys_path] = default_keys_bytes
     skill_names = top_level_skill_names(files)
     planned_skill_links = (
         [{'link': str(Path(skills_dir).expanduser().resolve() / name),
@@ -477,6 +499,7 @@ def install(app_home, agent_home, backup_home, legacy_config=None, legacy_machin
                       'retired_files': len(deletions), 'retired_mod_dirs': len(pruned),
                       'protected_defaults': protected,
                       'skill_links': skill_link_results,
+                      'keys_preserved': keys_preserved,
                       'settings_preserved': True}, indent=2))
 
 

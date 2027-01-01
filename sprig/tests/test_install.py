@@ -329,6 +329,31 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(calls, [('create', str(target), str(link))])
         self.assertEqual(removed, [str(link)])
 
+    def test_without_legacy_config_preserves_existing_keys_and_seeds_defaults(self):
+        # Fresh install without legacy config seeds defaults/keys.json verbatim (no ctrl+b overlay).
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+             patch.object(installer.legacy_keys, 'discover_config', return_value=None):
+            installer.install(self.app, self.agent, self.root / 'fresh-backup', None)
+        receipt = json.loads(out.getvalue())
+        self.assertFalse(receipt['keys_preserved'])
+        self.assertEqual((self.app / 'keys.json').read_bytes(), (SOURCE.parent / 'defaults/keys.json').read_bytes())
+        self.assertFalse((self.app / 'legacy-keys.json').exists())
+
+        # Existing keys.json and legacy-keys.json are left untouched on subsequent runs without --legacy-config.
+        custom_keys = b'{\n  "global": {"alt-1": "tab.select:1"},\n  "terminal": {"ctrl-shift-c": "terminal.copy"}\n}\n'
+        custom_meta = b'{"prefix": ["ctrl-space"]}\n'
+        self.put(self.app / 'keys.json', custom_keys)
+        self.put(self.app / 'legacy-keys.json', custom_meta)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+             patch.object(installer.legacy_keys, 'discover_config', return_value=None):
+            installer.install(self.app, self.agent, self.root / 'preserve-backup', None)
+        receipt2 = json.loads(out.getvalue())
+        self.assertTrue(receipt2['keys_preserved'])
+        self.assertEqual((self.app / 'keys.json').read_bytes(), custom_keys)
+        self.assertEqual((self.app / 'legacy-keys.json').read_bytes(), custom_meta)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -82,7 +82,7 @@ pub fn listing_for(machine: Option<&str>, legacy: bool) -> Vec<(String, String, 
 /// The reserved shortcut that restores the default layout and keys.
 pub const ESCAPE_HATCH: &str = "ctrl-alt-shift-escape";
 
-/// The shipped keys: Rowan's selected Ctrl+Space legacy key profile
+/// The shipped keys: Rowan's current default key profile
 /// (defaults/keys.json), with a prefix-free macOS profile.
 #[cfg(not(target_os = "macos"))]
 pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
@@ -98,6 +98,7 @@ const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.12-keys.json"),
     include_str!("keys/shipped/v0.1.21-keys.json"),
     include_str!("keys/shipped/sprig-4f0febe-keys.json"),
+    include_str!("keys/shipped/sprig-d84fdaf-keys.json"),
 ];
 #[cfg(any(target_os = "macos", test))]
 const SHIPPED_MACOS_KEYS: &[&str] = &[
@@ -850,13 +851,16 @@ mod tests {
             assert_eq!(cx.read(|cx| super::parse(keys, cx)).err(), None);
         }
         let defaults = include_str!("../defaults/keys.json");
+        assert!(defaults.contains("\"alt-1\": \"tab.select:1\""));
+        assert!(defaults.contains("\"ctrl-1\": \"space.select:1\""));
         assert!(defaults.contains("\"layout:rowan-terminal\""));
-        assert!(defaults.contains("\"ctrl-space shift-s\": \"app.settings\""));
         assert!(defaults.contains("\"ctrl-space /\": \"mod.open:rowan-archive\""));
-        assert!(defaults.contains("\"ctrl-space i\": \"pane.copy_ref\""));
+        assert!(defaults.contains("\"layout:tui\""));
+        assert!(defaults.contains("\"ctrl-b\": \"mod.open:tui\""));
         assert!(defaults.contains("\"ctrl-shift-c\": \"terminal.copy\""));
         assert!(defaults.contains("\"ctrl-shift-v\": \"terminal.paste\""));
         assert!(!defaults.contains("\"ctrl-shift-a\""));
+        assert!(!defaults.contains("\"ctrl-shift-i\""));
     }
 
     #[gpui::test]
