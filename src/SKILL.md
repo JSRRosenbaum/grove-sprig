@@ -280,6 +280,10 @@ capture or permissions. It needs a running window that has drawn a frame;
 
 ## Problems and safety
 
+The session reaper (`reaper.status`, `reaper.sweep`, `reaper.sleep`, `reaper.wake`)
+ships disabled and dry-run by default. It sleeps only verified-idle OMP sessions
+with `SIGTERM` (never `SIGKILL`) and resumes dormant panes automatically on focus.
+
 If Herdr misbehaves, `herdr-app feedback "<what happened>"` drafts a report.
 The person reviews and sends it; it does not silently send feedback.
 

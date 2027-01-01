@@ -30,6 +30,7 @@ mod mod_files;
 mod process_cwd;
 mod programs;
 mod project_mods;
+mod reaper;
 mod remote_shell;
 mod settings;
 mod setup;

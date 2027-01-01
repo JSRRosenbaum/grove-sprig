@@ -2,6 +2,33 @@
 
 Canonical source: https://github.com/JSRRosenbaum/grove-sprig (`main`).
 
+## Pressure-tiered OMP session reaper — 2027-01-01
+
+Sprig now includes an opt-in, dry-run-by-default OMP session reaper (`src/reaper.rs`)
+with focus-triggered rehydration:
+
+- Activity is persisted in `data/reaper/activity.json` and bumped by status
+  changes, turn increments, masked screen changes, busy children, and focus.
+- Recency tiers (`reaper` in `settings.json`): Hot (`< 4h`, protected except
+  severe pressure after colder sessions), Warm (`4–8h`, reaped only under real
+  or severe pressure), and Cold (`>= 8h`, reaped under mild pressure or during
+  daily quiet hours `03:00–09:00` local).
+- Safety checks ported from Nix's `omp-restart-idle` run before reaping and
+  again immediately before `SIGTERM` (never `SIGKILL`): plain `omp` binary/flags,
+  matching `rowan.omp` PID and UUID session, `idle`/`done` status, `0 active · 0 streaming`,
+  empty composer, no overlay, unchanged masked screen across the quiet window,
+  no busy child processes, unique transcript file with matching header `id`/`cwd`,
+  shell parent process, and exclusion list. Any unverified state after `SIGTERM`
+  stops the batch.
+- Sleeping panes stay open in their shell with a `herdr.dormant` label and show
+  a `Sleeping` badge in the agents sidebar. Focusing a dormant pane (or running
+  `reaper.wake`) sends the exact resume command via `hc send` with
+  `HC_TERMINAL_ID` removed, verifies the new PID/session label, and clears the
+  dormant label.
+- Commands: `reaper.status`, `reaper.sweep`, `reaper.sleep`, `reaper.wake`.
+  Every decision is appended to `data/reaper/decisions.jsonl` (rotated at 5 MiB).
+  Basic switches live under Settings → Sprig → Session reaper.
+
 ## Agent launch guard and selected key profile — 2026-12-30
 
 A window launched from an agent/tool session or named service inherits that
