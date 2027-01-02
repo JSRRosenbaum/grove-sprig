@@ -671,6 +671,9 @@ pub struct AppWindow {
     place_write: Option<Task<()>>,
     /// Tells mods when the window stops or starts being shown (`window().visible`).
     _visibility: Option<Subscription>,
+    /// Pressure-tiered OMP session reaper and focus-triggered rehydration.
+    reaper: crate::reaper::State,
+    reaper_last_focused: Option<String>,
 }
 
 impl AppWindow {
@@ -793,6 +796,8 @@ impl AppWindow {
             _place: None,
             place_write: None,
             _visibility: None,
+            reaper: crate::reaper::State::load(&mods::app_dir()),
+            reaper_last_focused: None,
         };
         w._focus_lost = Some(cx.on_focus_lost(window, |this, window, cx| this.restore_focus(window, cx)));
         w._place = Some(cx.observe_window_bounds(window, |this, window, cx| {
@@ -1033,6 +1038,30 @@ impl AppWindow {
         }
         let first_install = mods::shared("frame.welcomed").is_none();
         crate::update_notes::started(first_install);
+        w._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let wait_secs = this
+                    .update(cx, |this, _| this.person.reaper.check_interval_secs.max(5))
+                    .unwrap_or(30);
+                cx.background_executor().timer(Duration::from_secs(wait_secs)).await;
+                let pressure = cx.background_executor().spawn(async { crate::reaper::read_pressure() }).await;
+                let run_auto = this.update_in(cx, |this, window, cx| {
+                    let cfg = this.person.reaper.clone();
+                    this.reaper.last_pressure = pressure;
+                    this.reaper.last_level = pressure.level(&cfg);
+                    this.reaper.save_activity_if_dirty(&mods::app_dir());
+                    this.refresh_reaper_screens(cx);
+                    if cfg.enabled {
+                        let focused = this.focused_terminal(window, cx).map(|t| t.address.clone());
+                        this.reaper_sweep(cfg.dry_run, focused, false, cx);
+                    }
+                    true
+                });
+                if run_auto.is_err() {
+                    break;
+                }
+            }
+        }));
         if first_install {
             cx.defer_in(window, |this, window, cx| this.open_welcome(window, cx));
         } else {
@@ -2313,13 +2342,31 @@ impl AppWindow {
                     let title = self.terms.get(&p.id).map(|t| t.view.read(cx).title.clone()).or_else(|| {
                         self.live.get(addr).and_then(|r| r.get("title")).and_then(Value::as_str).map(str::to_owned)
                     });
+                    let dormant = self.live.get(addr).and_then(crate::reaper::DormantState::from_record);
+                    let is_dormant = dormant.is_some();
                     panes.push(json!({
                         "pane": p.id, "terminal": addr, "tab": ctx.id, "title": title.clone().unwrap_or_default(), "name": p.title,
                         "cwd": self.cwds.get(addr), "branch": m.folder_info.get(addr).and_then(|f| f.branch.clone()),
                         "status": m.status(addr), "app": a.and_then(|a| a.app.clone()), "program": self.program(addr),
                         "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id),
+                        "dormant": is_dormant,
                     }));
-                    let Some(status) = m.status(addr) else { continue };
+                    let Some(status) = m.status(addr) else {
+                        if let Some(d) = dormant {
+                            agents.push(json!({
+                                "address": addr, "pane": p.id, "space": pr.id, "space_name": m.space_name(pr, &home),
+                                "tab": ctx.id, "tab_index": ci + 1, "tab_name": Model::tab_name(pr, ctx), "pane_name": p.title,
+                                "status": "dormant", "app": d.agent, "program": self.program(addr),
+                                "title": d.title.unwrap_or_else(|| title.unwrap_or_default()),
+                                "seq": a.map(|a| a.seq).unwrap_or(0),
+                                "since": d.slept_at,
+                                "pinned": self.live.get(addr).and_then(|r| r.pointer("/labels/herdr.pinned")).and_then(Value::as_str).is_some_and(|v| !v.is_empty()),
+                                "focused": m.active.as_deref() == Some(pr.id.as_str()) && focused_pane.as_deref() == Some(p.id.as_str()),
+                                "dormant": true,
+                            }));
+                        }
+                        continue;
+                    };
                     agents.push(json!({
                         "address": addr, "pane": p.id, "space": pr.id, "space_name": m.space_name(pr, &home),
                         "tab": ctx.id, "tab_index": ci + 1, "tab_name": Model::tab_name(pr, ctx), "pane_name": p.title,
@@ -2328,6 +2375,7 @@ impl AppWindow {
                         "since": self.live.get(addr).and_then(crate::hc::agent_since),
                         "pinned": self.live.get(addr).and_then(|r| r.pointer("/labels/herdr.pinned")).and_then(Value::as_str).is_some_and(|v| !v.is_empty()),
                         "focused": m.active.as_deref() == Some(pr.id.as_str()) && focused_pane.as_deref() == Some(p.id.as_str()),
+                        "dormant": is_dormant,
                     }));
                 }
             }
@@ -2729,10 +2777,33 @@ impl AppWindow {
             if let Some(alert) = self.model.alert_for(addr, child, prev.as_deref(), word.as_deref(), looking) {
                 alerts.push((addr.clone(), alert, looking));
             }
-            changed |= self.model.set_word(addr, word, app, looking);
+            changed |= self.model.set_word(addr, word.clone(), app.clone(), looking);
             let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
             let label = rec.pointer("/labels/herdr.seen").and_then(Value::as_str).and_then(|s| s.parse::<u64>().ok());
             changed |= self.model.set_turn(addr, turn, label.max(self.written_seen.get(addr).copied()));
+            if !addr.contains('/') && app.as_deref() == Some("omp") && !crate::reaper::is_dormant_record(rec) {
+                let now = crate::reaper::now_ms();
+                if self.reaper.activity.observe(addr, word.as_deref().unwrap_or(""), turn, false, now) {
+                    self.reaper.activity_dirty = true;
+                }
+            }
+        }
+        if listed {
+            let live_keys: HashSet<String> = self.live.keys().cloned().collect();
+            self.reaper.activity.retain_live(&live_keys);
+            self.reaper.sleeping.retain(|a| self.live.contains_key(a));
+        }
+        let focused_addr = self.model.focused_pane().and_then(|p| self.model.address_of(&p));
+        if focused_addr != self.reaper_last_focused {
+            self.reaper_last_focused = focused_addr.clone();
+            if let Some(addr) = focused_addr {
+                let now = crate::reaper::now_ms();
+                self.reaper.activity.touch(&addr, now);
+                self.reaper.activity_dirty = true;
+                if self.live.get(&addr).is_some_and(crate::reaper::is_dormant_record) {
+                    self.wake_terminal(&addr, cx);
+                }
+            }
         }
         self.written_seen.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
@@ -4181,6 +4252,36 @@ impl AppWindow {
                     return self.fail(format!("no running terminal {t:?}"));
                 }
                 self.kill_tree(t, cx);
+            }
+            "reaper.status" => {
+                let now = crate::reaper::now_ms();
+                let pressure = crate::reaper::read_pressure();
+                self.reaper.last_pressure = pressure;
+                self.reaper.last_level = pressure.level(&self.person.reaper);
+                self.reply = Some(self.reaper.status_json(&self.person.reaper, now));
+            }
+            "reaper.sweep" => {
+                let dry_run = a.get("dry_run").and_then(Value::as_bool).unwrap_or(self.person.reaper.dry_run);
+                let focused = self.focused_terminal(window, cx).map(|t| t.address.clone());
+                self.reaper_sweep(dry_run, focused, true, cx);
+                self.reply = Some(json!({ "ok": true, "dry_run": dry_run, "started": true }));
+            }
+            "reaper.sleep" => {
+                let t = Self::arg(a, "terminal").unwrap_or_default().to_owned();
+                if !self.live.contains_key(&t) {
+                    return self.fail(format!("no running terminal {t:?}"));
+                }
+                let dry_run = a.get("dry_run").and_then(Value::as_bool).unwrap_or(self.person.reaper.dry_run);
+                self.sleep_terminal(&t, dry_run, true, "manual", cx);
+                self.reply = Some(json!({ "ok": true, "terminal": t, "dry_run": dry_run }));
+            }
+            "reaper.wake" => {
+                let t = Self::arg(a, "terminal").unwrap_or_default().to_owned();
+                if !self.live.contains_key(&t) {
+                    return self.fail(format!("no running terminal {t:?}"));
+                }
+                self.wake_terminal(&t, cx);
+                self.reply = Some(json!({ "ok": true, "terminal": t }));
             }
             "terminal.peek" => {
                 let t = Self::arg(a, "terminal").unwrap_or_default();
@@ -7038,6 +7139,438 @@ fn reconcile_core_update_error(dismissed: &mut Option<String>, core: &crate::upd
     if core.error.as_ref().is_some_and(|error| dismissed.as_ref() != Some(error)) || (!core.updating && core.error.is_none()) {
         *dismissed = None;
     }
+}
+
+impl AppWindow {
+    fn refresh_reaper_screens(&mut self, cx: &mut Context<Self>) {
+        let targets: Vec<String> = self
+            .live
+            .iter()
+            .filter(|(addr, rec)| {
+                !addr.contains('/')
+                    && rec.pointer("/report/app").and_then(Value::as_str) == Some("omp")
+                    && !crate::reaper::is_dormant_record(rec)
+            })
+            .map(|(addr, _)| addr.clone())
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let core = self.core.clone();
+        cx.spawn(async move |this, cx| {
+            let updates: Vec<(String, String, bool)> = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut out = Vec::new();
+                    for addr in targets {
+                        let Ok(rec) = core.call_timeout("terminal.get", json!({ "terminal": addr }), Duration::from_secs(3)) else {
+                            continue;
+                        };
+                        let pid = rec.pointer("/foreground/pid").and_then(Value::as_u64).unwrap_or(0);
+                        let busy = pid > 0 && crate::reaper::has_busy_children(pid);
+                        let text = core
+                            .call_timeout("terminal.read", json!({ "terminal": addr, "lines": 0 }), Duration::from_secs(3))
+                            .ok()
+                            .and_then(|v| v.get("text").and_then(Value::as_str).map(str::to_owned))
+                            .unwrap_or_default();
+                        if !text.is_empty() {
+                            out.push((addr, crate::reaper::screen_hash(&text), busy));
+                        }
+                    }
+                    out
+                })
+                .await;
+            let _ = this.update(cx, |this, _| {
+                let now = crate::reaper::now_ms();
+                for (addr, hash, busy) in updates {
+                    let mut dirty = this.reaper.activity.observe_screen(&addr, &hash, now);
+                    if busy {
+                        this.reaper.activity.touch(&addr, now);
+                        if let Some(r) = this.reaper.activity.terminals.get_mut(&addr) {
+                            r.child_busy = true;
+                        }
+                        dirty = true;
+                    }
+                    if dirty {
+                        this.reaper.activity_dirty = true;
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn reaper_sweep(&mut self, dry_run: bool, focused: Option<String>, force: bool, cx: &mut Context<Self>) {
+        let cfg = self.person.reaper.clone();
+        let now = crate::reaper::now_ms();
+        let cooldown_ms = cfg.cooldown_secs.saturating_mul(1000);
+        if !force && !dry_run && self.reaper.last_reap_ms > 0 && now.saturating_sub(self.reaper.last_reap_ms) < cooldown_ms {
+            return;
+        }
+        let targets: Vec<(String, u64, u64)> = self
+            .live
+            .iter()
+            .filter(|(addr, rec)| {
+                !addr.contains('/')
+                    && rec.pointer("/report/app").and_then(Value::as_str) == Some("omp")
+                    && !crate::reaper::is_dormant_record(rec)
+                    && !self.reaper.sleeping.contains(*addr)
+            })
+            .map(|(addr, _)| {
+                let last_active = self.reaper.activity.last_active(addr).unwrap_or(now);
+                let quiet_for = self.reaper.activity.quiet_for_secs(addr, now).unwrap_or(0);
+                (addr.clone(), last_active, quiet_for)
+            })
+            .collect();
+        self.reaper.last_sweep_ms = now;
+        if targets.is_empty() {
+            self.reaper.last_status = json!({ "at": now, "dry_run": dry_run, "candidates": 0, "reaped": [], "skipped": [] });
+            return;
+        }
+        let core = self.core.clone();
+        let app_dir = mods::app_dir();
+        let sessions_root = crate::reaper::default_sessions_root();
+        let omp_bin = crate::reaper::default_omp_bin();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let audit = crate::reaper::audit_path(&app_dir);
+                    let pressure = crate::reaper::read_pressure();
+                    let level = pressure.level(&cfg);
+                    let qh = crate::reaper::in_quiet_hours(crate::reaper::local_hour(), cfg.quiet_hours_start, cfg.quiet_hours_end);
+                    let mut cands = Vec::new();
+                    for (addr, last_active, quiet_for) in targets {
+                        let Ok(rec) = core.call_timeout("terminal.get", json!({ "terminal": addr }), Duration::from_secs(5)) else {
+                            continue;
+                        };
+                        let text = core
+                            .call_timeout("terminal.read", json!({ "terminal": addr, "lines": 0 }), Duration::from_secs(5))
+                            .ok()
+                            .and_then(|v| v.get("text").and_then(Value::as_str).map(str::to_owned))
+                            .unwrap_or_default();
+                        let is_focused = focused.as_deref() == Some(addr.as_str());
+                        if let Some(c) = crate::reaper::candidate_from_live(&addr, &rec, &text, is_focused, last_active, quiet_for, &sessions_root) {
+                            cands.push(c);
+                        }
+                    }
+                    let plan = crate::reaper::plan_sweep(&cands, now, &cfg, &omp_bin, level, qh);
+                    let mut reaped = Vec::new();
+                    let mut skipped: Vec<Value> = plan
+                        .skipped
+                        .iter()
+                        .map(|(t, why)| json!({ "terminal": t, "reason": why }))
+                        .collect();
+                    let mut stopped: Option<String> = None;
+                    for item in plan.to_reap {
+                        let Some(c) = cands.iter().find(|x| x.terminal == item.terminal) else { continue };
+                        if dry_run {
+                            let entry = json!({
+                                "at": crate::reaper::now_ms(),
+                                "action": "would_reap",
+                                "dry_run": true,
+                                "terminal": c.terminal,
+                                "sid": c.sid,
+                                "tier": item.tier.as_str(),
+                                "pressure": level.as_str(),
+                                "resume": item.resume,
+                            });
+                            let _ = crate::reaper::append_audit(&audit, &entry);
+                            reaped.push(entry);
+                            continue;
+                        }
+                        // Re-read pressure before each real reap so we only reap as much as needed.
+                        let cur_level = crate::reaper::read_pressure().level(&cfg);
+                        if !crate::reaper::tier_eligible(item.tier, cur_level, qh) {
+                            skipped.push(json!({ "terminal": c.terminal, "reason": format!("pressure eased to {}", cur_level.as_str()) }));
+                            break;
+                        }
+                        match sleep_one(&core, c, &item.screen_hash, &omp_bin, &sessions_root, &format!("pressure:{}", cur_level.as_str()), &audit) {
+                            Ok(entry) => reaped.push(entry),
+                            Err(SleepError::Skip(why)) => {
+                                let _ = crate::reaper::append_audit(&audit, &json!({
+                                    "at": crate::reaper::now_ms(), "action": "skipped", "dry_run": false,
+                                    "terminal": c.terminal, "sid": c.sid, "reason": why,
+                                }));
+                                skipped.push(json!({ "terminal": c.terminal, "reason": why }));
+                            }
+                            Err(SleepError::Stop(why)) => {
+                                let _ = crate::reaper::append_audit(&audit, &json!({
+                                    "at": crate::reaper::now_ms(), "action": "stopped", "dry_run": false,
+                                    "terminal": c.terminal, "sid": c.sid, "reason": why,
+                                }));
+                                stopped = Some(why);
+                                break;
+                            }
+                        }
+                    }
+                    json!({
+                        "at": crate::reaper::now_ms(),
+                        "dry_run": dry_run,
+                        "pressure": level.as_str(),
+                        "quiet_hours": qh,
+                        "reaped": reaped,
+                        "skipped": skipped,
+                        "stopped": stopped,
+                    })
+                })
+                .await;
+            let _ = this.update(cx, |this, _| {
+                if !dry_run && result.get("reaped").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+                    this.reaper.last_reap_ms = crate::reaper::now_ms();
+                }
+                this.reaper.last_status = result;
+            });
+        })
+        .detach();
+    }
+
+    fn sleep_terminal(&mut self, addr: &str, dry_run: bool, manual: bool, reason: &str, cx: &mut Context<Self>) {
+        if !self.reaper.sleeping.insert(addr.to_owned()) {
+            return;
+        }
+        let addr_owned = addr.to_owned();
+        let addr_bg = addr_owned.clone();
+        let cfg = self.person.reaper.clone();
+        let core = self.core.clone();
+        let app_dir = mods::app_dir();
+        let sessions_root = crate::reaper::default_sessions_root();
+        let omp_bin = crate::reaper::default_omp_bin();
+        let now = crate::reaper::now_ms();
+        let last_active = self.reaper.activity.last_active(addr).unwrap_or(now);
+        let quiet_for = self.reaper.activity.quiet_for_secs(addr, now).unwrap_or(0);
+        let reason = reason.to_owned();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let audit = crate::reaper::audit_path(&app_dir);
+                    let rec = core.call_timeout("terminal.get", json!({ "terminal": addr_bg }), Duration::from_secs(5))
+                        .map_err(|e| format!("terminal.get failed: {e}"))?;
+                    let text = core
+                        .call_timeout("terminal.read", json!({ "terminal": addr_bg, "lines": 0 }), Duration::from_secs(5))
+                        .ok()
+                        .and_then(|v| v.get("text").and_then(Value::as_str).map(str::to_owned))
+                        .unwrap_or_default();
+                    let Some(c) = crate::reaper::candidate_from_live(&addr_bg, &rec, &text, false, last_active, quiet_for, &sessions_root) else {
+                        return Err("not an eligible local omp terminal".to_owned());
+                    };
+                    let pressure = crate::reaper::read_pressure().level(&cfg);
+                    match crate::reaper::evaluate_candidate(&c, now, &cfg, &omp_bin, pressure, false, manual) {
+                        crate::reaper::SafetyVerdict::Skip(why) => {
+                            let _ = crate::reaper::append_audit(&audit, &json!({
+                                "at": crate::reaper::now_ms(), "action": "skipped", "dry_run": dry_run,
+                                "terminal": c.terminal, "sid": c.sid, "reason": why,
+                            }));
+                            Err(why)
+                        }
+                        crate::reaper::SafetyVerdict::Eligible { tier, screen_hash, resume } => {
+                            if dry_run {
+                                let entry = json!({
+                                    "at": crate::reaper::now_ms(), "action": "would_reap", "dry_run": true,
+                                    "terminal": c.terminal, "sid": c.sid, "tier": tier.as_str(),
+                                    "reason": reason, "resume": resume,
+                                });
+                                let _ = crate::reaper::append_audit(&audit, &entry);
+                                Ok(entry)
+                            } else {
+                                sleep_one(&core, &c, &screen_hash, &omp_bin, &sessions_root, &reason, &audit)
+                                    .map_err(|e| match e { SleepError::Skip(w) | SleepError::Stop(w) => w })
+                            }
+                        }
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, _| {
+                this.reaper.sleeping.remove(addr_owned.as_str());
+                if let Err(why) = &outcome {
+                    tracing::warn!("reaper.sleep {}: {why}", addr_owned);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn wake_terminal(&mut self, addr: &str, cx: &mut Context<Self>) {
+        if self.reaper.waking.contains(addr) {
+            return;
+        }
+        let now = crate::reaper::now_ms();
+        if self.reaper.wake_attempts.get(addr).is_some_and(|t| now.saturating_sub(*t) < 15_000) {
+            return;
+        }
+        let Some(rec) = self.live.get(addr) else { return };
+        let Some(dormant) = crate::reaper::DormantState::from_record(rec) else { return };
+        self.reaper.waking.insert(addr.to_owned());
+        self.reaper.wake_attempts.insert(addr.to_owned(), now);
+        let addr_owned = addr.to_owned();
+        let addr_bg = addr_owned.clone();
+        let core = self.core.clone();
+        let app_dir = mods::app_dir();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let audit = crate::reaper::audit_path(&app_dir);
+                    let cur = core
+                        .call_timeout("terminal.get", json!({ "terminal": addr_bg }), Duration::from_secs(5))
+                        .map_err(|e| format!("terminal.get failed: {e}"))?;
+                    let fg_name = cur.pointer("/foreground/name").and_then(Value::as_str).unwrap_or("");
+                    if !crate::reaper::is_shell_name(fg_name) {
+                        return Err(format!("foreground is {fg_name:?}, not a shell; skipping auto-wake"));
+                    }
+                    crate::reaper::send_shell_command(&addr_bg, &dormant.command)?;
+                    for _ in 0..60 {
+                        std::thread::sleep(Duration::from_secs(1));
+                        let Ok(check) = core.call_timeout("terminal.get", json!({ "terminal": addr_bg }), Duration::from_secs(5)) else {
+                            continue;
+                        };
+                        let name = check.pointer("/foreground/name").and_then(Value::as_str).unwrap_or("");
+                        let pid = check.pointer("/foreground/pid").and_then(Value::as_u64).unwrap_or(0);
+                        let tag = crate::reaper::parse_omp_label(&check);
+                        if name == "omp"
+                            && pid > 0
+                            && pid != dormant.prev_pid
+                            && tag.as_ref().and_then(|t| t.session.as_deref()) == Some(dormant.sid.as_str())
+                            && tag.as_ref().and_then(|t| t.pid) == Some(pid)
+                        {
+                            let _ = core.call_timeout(
+                                "terminal.label",
+                                json!({ "terminal": addr_bg, "labels": { crate::reaper::DORMANT_LABEL: "" } }),
+                                Duration::from_secs(5),
+                            );
+                            let _ = crate::reaper::append_audit(&audit, &json!({
+                                "at": crate::reaper::now_ms(), "action": "woke",
+                                "terminal": addr_bg, "sid": dormant.sid, "pid": pid,
+                            }));
+                            return Ok(());
+                        }
+                    }
+                    let msg = format!("resume of {} not verified within 60s", dormant.sid);
+                    let _ = crate::reaper::append_audit(&audit, &json!({
+                        "at": crate::reaper::now_ms(), "action": "wake_failed",
+                        "terminal": addr_bg, "sid": dormant.sid, "reason": msg,
+                    }));
+                    Err(msg)
+                })
+                .await;
+            let _ = this.update(cx, |this, _| {
+                this.reaper.waking.remove(&addr_owned);
+                if let Err(why) = res {
+                    tracing::warn!("reaper.wake {addr_owned}: {why}");
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+enum SleepError {
+    Skip(String),
+    Stop(String),
+}
+
+fn sleep_one(
+    core: &Arc<Core>,
+    c: &crate::reaper::CandidateInput,
+    expected_hash: &str,
+    omp_bin: &std::path::Path,
+    sessions_root: &std::path::Path,
+    reason: &str,
+    audit: &std::path::Path,
+) -> Result<Value, SleepError> {
+    let start_before = crate::reaper::process_start_ticks(c.pid)
+        .ok_or_else(|| SleepError::Skip("cannot read process start ticks".into()))?;
+    // Destructive boundary: re-read identity, parent shell, status, quiet screen, children, session file.
+    let rec = core
+        .call_timeout("terminal.get", json!({ "terminal": c.terminal }), Duration::from_secs(5))
+        .map_err(|e| SleepError::Skip(format!("final terminal.get failed: {e}")))?;
+    let fg_pid = rec.pointer("/foreground/pid").and_then(Value::as_u64).unwrap_or(0);
+    let state = rec.pointer("/status/state").and_then(Value::as_str).unwrap_or("");
+    let tag = crate::reaper::parse_omp_label(&rec);
+    let parent = crate::reaper::parent_process_name(c.pid);
+    if fg_pid != c.pid
+        || crate::reaper::process_start_ticks(c.pid) != Some(start_before)
+        || tag.as_ref().and_then(|t| t.session.as_deref()) != Some(c.sid.as_str())
+        || !matches!(state, "idle" | "done")
+        || !crate::reaper::is_shell_name(&parent)
+    {
+        return Err(SleepError::Skip("foreground process, parent shell, session, or status changed at final check".into()));
+    }
+    if crate::reaper::has_busy_children(c.pid) {
+        return Err(SleepError::Skip("child process appeared at final check".into()));
+    }
+    let text = core
+        .call_timeout("terminal.read", json!({ "terminal": c.terminal, "lines": 0 }), Duration::from_secs(5))
+        .ok()
+        .and_then(|v| v.get("text").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    let final_hash = crate::reaper::check_screen_quiet(&text).map_err(SleepError::Skip)?;
+    if final_hash != expected_hash {
+        return Err(SleepError::Skip("screen changed at final check".into()));
+    }
+    let resume = crate::reaper::resolve_session_file(sessions_root, &c.sid, &c.cwd).map_err(SleepError::Skip)?;
+    let cmd = crate::reaper::build_resume_command(omp_bin, &c.cwd, &resume);
+    let dormant = crate::reaper::DormantState {
+        v: 1,
+        agent: "omp".into(),
+        sid: c.sid.clone(),
+        cwd: c.cwd.clone(),
+        resume: resume.to_string_lossy().into_owned(),
+        command: cmd,
+        slept_at: crate::reaper::now_ms(),
+        reason: reason.to_owned(),
+        prev_pid: c.pid,
+        title: c.title.clone(),
+    };
+    let _ = crate::reaper::append_audit(audit, &json!({
+        "at": crate::reaper::now_ms(), "action": "SIGTERM", "dry_run": false,
+        "terminal": c.terminal, "sid": c.sid, "pid": c.pid, "reason": reason,
+    }));
+    crate::reaper::send_sigterm(c.pid).map_err(|e| SleepError::Skip(format!("SIGTERM failed: {e}")))?;
+    // Verify exit (SIGTERM only, never SIGKILL).
+    let mut exited = false;
+    for _ in 0..30 {
+        if !crate::reaper::pid_exists(c.pid) {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    if !exited {
+        return Err(SleepError::Stop(format!("{}: omp still alive 30s after SIGTERM; no SIGKILL sent", c.terminal)));
+    }
+    let mut shell_back = false;
+    for _ in 0..20 {
+        if let Ok(check) = core.call_timeout("terminal.get", json!({ "terminal": c.terminal }), Duration::from_secs(5)) {
+            let fg = check.pointer("/foreground/name").and_then(Value::as_str).unwrap_or("");
+            if crate::reaper::is_shell_name(fg) {
+                shell_back = true;
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    if !shell_back {
+        return Err(SleepError::Stop(format!("{}: omp exited but no shell took foreground", c.terminal)));
+    }
+    core.call_timeout(
+        "terminal.label",
+        json!({ "terminal": c.terminal, "labels": { crate::reaper::DORMANT_LABEL: dormant.to_label() } }),
+        Duration::from_secs(5),
+    )
+    .map_err(|e| SleepError::Stop(format!("{}: exited cleanly but failed to set dormant label: {e}", c.terminal)))?;
+    let entry = json!({
+        "at": crate::reaper::now_ms(),
+        "action": "reaped",
+        "dry_run": false,
+        "terminal": c.terminal,
+        "sid": c.sid,
+        "reason": reason,
+        "resume": dormant.resume,
+    });
+    let _ = crate::reaper::append_audit(audit, &entry);
+    Ok(entry)
 }
 
 #[cfg(test)]

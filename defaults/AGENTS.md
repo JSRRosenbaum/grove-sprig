@@ -899,6 +899,10 @@ The main ones:
   Terminals display Kitty graphics, including Unicode placeholder images used by
   programs such as yazi; partial images and scrolling follow the placeholder cells.
 - Agents: `agent.next`, `agent.prev`, `agent.select {index}`, `agent.focus {terminal}`.
+- Session reaper: `reaper.status` (pressure level, quiet hours, tracked tiers, sleeping/waking panes),
+  `reaper.sweep {dry_run?}` (run one check now; never sends SIGKILL),
+  `reaper.sleep {terminal, dry_run?}` (safely put one idle OMP terminal to sleep and mark it `herdr.dormant`),
+  `reaper.wake {terminal}` (resume a dormant OMP terminal in its own shell).
 - Layout: `layout.switch {name?}`, `layout.toggle {id}`, `layout.show {id}`, `layout.hide {id}`,
   `layout.resize {id, px | weight}`, `layout.select {stack, child}`, `layout.set {layout}`
   (personal tree edits; on shipped layouts only click/look fields change),
@@ -1100,6 +1104,17 @@ What's about the user, never a look:
   terminal content, names of files, folders, spaces or the person's own
   mods; nothing from herdr-core. `DO_NOT_TRACK=1` or `HERDR_TELEMETRY=0`
   turns it off for one run. A build from source never sends.
+- `reaper`: pressure-tiered OMP session reaper and focus-triggered rehydration
+  (off and dry-run by default). Fields: `enabled` (`false`), `dry_run` (`true`),
+  `check_interval_secs` (`30`), `quiet_window_secs` (`60`), `cooldown_secs` (`120`),
+  `max_reaps_per_sweep` (`2`), `hot_hours` (`4`), `warm_hours` (`8`),
+  `quiet_hours_start` (`3`), `quiet_hours_end` (`9`), pressure thresholds
+  (`mild_mem_some_avg60`, `mild_swap_free_pct`, `real_mem_full_avg10`,
+  `real_swap_free_pct`, `severe_mem_full_avg10`, `severe_swap_free_pct`), and
+  `excluded_sessions` (session UUIDs never reaped automatically). Decisions log
+  to `data/reaper/decisions.jsonl`, activity persists in `data/reaper/activity.json`,
+  and sleeping panes keep their shell with a `herdr.dormant` label so focusing
+  them resumes the session automatically. Uses `SIGTERM` only (never `SIGKILL`).
 
 ## Programs: `programs.json`
 
