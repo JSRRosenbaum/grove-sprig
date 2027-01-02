@@ -175,6 +175,37 @@ End a terminal and its sub-agents. Spare branches whose first sub-agent has a pa
 |---|---|
 | `terminal` | yes |
 
+## `reaper.status`
+
+Show session reaper status: pressure level, quiet hours, tracked terminal tiers, sleeping and waking panes.
+
+No arguments.
+
+## `reaper.sweep`
+
+Run one session reaper check now (defaults to settings dry_run; never sends SIGKILL).
+
+| Argument | Required |
+|---|---|
+| `dry_run` | no |
+
+## `reaper.sleep`
+
+Safely put one idle OMP terminal to sleep (SIGTERM only after full safety checks) and mark it dormant for focus auto-resume.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+| `dry_run` | no |
+
+## `reaper.wake`
+
+Resume a dormant OMP terminal by typing its saved resume command into its shell.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+
 ## `space.select`
 
 Show a space (by position or id).
@@ -459,7 +490,7 @@ No arguments.
 
 ## `terminal.paste_image`
 
-Ctrl+V: the clipboard's image as a file on the focused terminal's machine, when that's another one; on Windows, paste clipboard text; otherwise Ctrl+V goes to the terminal.
+Ctrl+V: paste clipboard text or a remote image; otherwise send Ctrl+V to the terminal.
 
 No arguments.
 
